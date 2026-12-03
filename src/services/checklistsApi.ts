@@ -84,6 +84,10 @@ export function updateTask(taskId: number, payload: TaskUpdatePayload): Promise<
   return putJson<Task>(`/checklists/tasks/${taskId}`, payload)
 }
 
+export function moveTaskToNextDay(taskId: number): Promise<Task> {
+  return postJson<Task>(`/checklists/tasks/${taskId}/move-next-day`, {})
+}
+
 export function deleteTask(taskId: number): Promise<void> {
   return deleteJson<void>(`/checklists/tasks/${taskId}`)
 }

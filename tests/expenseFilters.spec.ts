@@ -4,6 +4,7 @@ import {
   defaultExpenseFilters,
   expenseDateRange,
   expenseFilterQuery,
+  hasExtraExpenseFilters,
   patchExpenseFilters,
 } from '@/lib/expenseFilters'
 
@@ -54,5 +55,14 @@ describe('expenseFilters', () => {
       minAmount: 1000,
       maxAmount: undefined,
     })
+  })
+
+  it('el nombre viaja recortado y cuenta como filtro extra', () => {
+    const base = defaultExpenseFilters(TODAY)
+    expect(hasExtraExpenseFilters(base)).toBe(false)
+    const state = patchExpenseFilters(base, { name: '  uber ' })
+    expect(expenseFilterQuery(state).name).toBe('uber')
+    expect(hasExtraExpenseFilters(state)).toBe(true)
+    expect(expenseFilterQuery(patchExpenseFilters(state, { name: '   ' })).name).toBeUndefined()
   })
 })

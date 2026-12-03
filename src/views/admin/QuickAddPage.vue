@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { List } from '@lucide/vue'
 import { computed, onMounted, ref, watch, type Component } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import ExpenseForm from '@/components/quick-add/ExpenseForm.vue'
 import IncomeForm from '@/components/quick-add/IncomeForm.vue'
@@ -44,6 +45,20 @@ watch(
   { immediate: true },
 )
 
+// Atajo a donde se ven los registros del tipo elegido (espejo del "Add ..." de
+// View records). Las tareas no tienen lista en View records: viven en el
+// calendario.
+const viewRecordsLink = computed<{ to: RouteLocationRaw; label: string } | null>(() => {
+  if (!selected.value) return null
+  if (selected.value.id === 'task') {
+    return { to: { name: 'admin-calendar' }, label: 'View in calendar' }
+  }
+  return {
+    to: { name: 'admin-records', params: { type: selected.value.id } },
+    label: `View ${selected.value.label.toLowerCase()} records`,
+  }
+})
+
 const formSection = ref<HTMLElement | null>(null)
 
 function selectType(type: RecordType) {
@@ -64,11 +79,22 @@ onMounted(scrollToFormOnMobile)
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-xl font-semibold text-foreground">Add a record</h1>
-      <p class="text-sm text-muted">
-        Pick what you want to log. The faster this is, the more useful the app becomes.
-      </p>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <div>
+        <h1 class="text-xl font-semibold text-foreground">Add a record</h1>
+        <p class="text-sm text-muted">
+          Pick what you want to log. The faster this is, the more useful the app becomes.
+        </p>
+      </div>
+      <RouterLink
+        v-if="viewRecordsLink"
+        :to="viewRecordsLink.to"
+        data-test="view-records-link"
+        class="flex w-fit shrink-0 items-center gap-1.5 rounded-lg border border-subtle px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:border-accent-text/50 hover:text-foreground"
+      >
+        <List class="h-4 w-4" />
+        {{ viewRecordsLink.label }}
+      </RouterLink>
     </div>
 
     <!-- Con un tipo elegido, desde sm el menu se compacta a una fila de chips -->

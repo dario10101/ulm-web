@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 
+import StepGuide from '@/components/english/StepGuide.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { checkAnswer, letterSlots, type PracticeTexts } from '@/lib/englishPractice'
 import type { EnglishPractice } from '@/types/english'
@@ -113,7 +114,7 @@ focusSlot(firstEditable.value)
 
 <template>
   <div class="space-y-5">
-    <p class="text-sm text-muted">{{ texts.vocabularyInstruction }}</p>
+    <StepGuide phase="vocabulary" :practice="practice" :texts="texts" />
 
     <figure class="mx-auto max-w-xs">
       <div

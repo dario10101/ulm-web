@@ -2,13 +2,13 @@
 import { X } from '@lucide/vue'
 import { computed, onMounted, ref, watch } from 'vue'
 
+import ExpenseNameInput from '@/components/expenses/ExpenseNameInput.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useExpenseOptions } from '@/composables/useExpenseOptions'
 import { financeColorClasses, financeIcon } from '@/config/financeVisuals'
 import { withCurrent } from '@/lib/catalogOptions'
 import { formatAmountInput, parseAmountInput, toAmountInput } from '@/lib/currency'
 import { ApiError } from '@/lib/http'
-import { uppercaseInputValue } from '@/lib/text'
 import { updateExpense } from '@/services/expensesApi'
 import type { Expense } from '@/types/expense'
 
@@ -151,13 +151,10 @@ onMounted(ensureExpenseOptionsLoaded)
       <div class="flex flex-wrap items-end gap-6">
         <label class="text-sm">
           <span class="mb-1 block text-muted">Name *</span>
-          <input
-            :value="expenseName"
-            type="text"
-            maxlength="200"
+          <ExpenseNameInput
+            v-model="expenseName"
             required
-            class="w-44 rounded-lg border border-subtle bg-background px-2 py-1.5 text-sm uppercase"
-            @input="expenseName = uppercaseInputValue($event)"
+            input-class="w-44 rounded-lg border border-subtle bg-background px-2 py-1.5 text-sm"
           />
         </label>
 

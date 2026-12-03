@@ -12,7 +12,7 @@ import BaseCard from '@/components/ui/BaseCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { financeColorClasses, financeIcon } from '@/config/financeVisuals'
 import { formatCOP, formatCompactCOP } from '@/lib/currency'
-import { MONTH_SHORT_EN } from '@/lib/date'
+import { MONTH_SHORT_EN, monthDayPeriods, todayIsoDate } from '@/lib/date'
 import {
   defaultExpenseFilters,
   expenseDateRange,
@@ -37,6 +37,7 @@ const VIEW_GROUP_BY: Record<string, ExpenseGroupBy> = {
   'payment-methods': 'payment_method',
   month: 'month',
   year: 'year',
+  day: 'day',
 }
 const groupBy = computed<ExpenseGroupBy>(() => VIEW_GROUP_BY[props.view] ?? 'category')
 
@@ -47,9 +48,22 @@ const filters = ref<ExpenseFilterState>(defaultExpenseFilters(new Date(), 'year'
 // "Por mes" compara meses: si el filtro de fecha lo acota a un solo mes, el
 // grafico seria una sola columna; al entrar se abre al año. "Por año" arranca
 // con el año en curso (pedido explicito): para comparar años, "Any year".
+// "Por dia" muestra los dias de un mes: año y mes obligatorios (los actuales
+// si faltan), sin dia ni rango.
 watch(
   groupBy,
   (value) => {
+    if (value === 'day') {
+      const now = new Date()
+      const keep = filters.value.dateMode === 'ymd' && filters.value.year
+      filters.value = patchExpenseFilters(filters.value, {
+        dateMode: 'ymd',
+        year: keep ? filters.value.year : now.getFullYear(),
+        month: keep && filters.value.month ? filters.value.month : now.getMonth() + 1,
+        day: null,
+      })
+      return
+    }
     if (filters.value.dateMode !== 'ymd') return
     if (value === 'month' && filters.value.month) {
       filters.value = patchExpenseFilters(filters.value, { month: null })
@@ -237,6 +251,27 @@ function toStacked(item: ChartItem): StackedItem {
   }
 }
 
+// Dias: siempre todos los dias del mes elegido (dias sin gastos = 0).
+const dayItems = computed<ChartItem[]>(() => {
+  const { year, month } = filters.value
+  if (!year || !month) return []
+  const byKey = new Map((summary.value?.buckets ?? []).map((b) => [b.key, b]))
+  return monthDayPeriods(year, month).map((day) => {
+    const bucket = byKey.get(day.key)
+    return {
+      key: day.key,
+      label: day.label,
+      value: bucket?.total ?? 0,
+      meta: `${day.title} · ${countLabel(bucket?.count ?? 0)}`,
+    }
+  })
+})
+
+const todayKey = todayIsoDate()
+// Dias que cuentan para el promedio: en el mes en curso solo los transcurridos.
+const elapsedDays = computed(() => dayItems.value.filter((d) => d.key <= todayKey).length)
+
+const stackedDayItems = computed(() => dayItems.value.map(toStacked))
 const stackedMonthItems = computed(() => monthItems.value.map(toStacked))
 const stackedYearItems = computed(() => yearItems.value.map(toStacked))
 
@@ -259,6 +294,20 @@ const kpis = computed(() => {
     { label: 'Expenses', value: String(s.count) },
     { label: 'Average expense', value: formatCOP(average) },
   ]
+
+  if (groupBy.value === 'day') {
+    const top = [...dayItems.value].sort((a, b) => b.value - a.value)[0]
+    const days = elapsedDays.value
+    return [
+      ...base.slice(0, 2),
+      {
+        label: 'Daily average',
+        value: formatCOP(days ? s.total / days : 0),
+        hint: days && days < dayItems.value.length ? `Over ${days} elapsed days` : undefined,
+      },
+      { label: 'Highest', value: top ? formatCOP(top.value) : '—', hint: top?.meta },
+    ]
+  }
 
   if (groupBy.value === 'month' || groupBy.value === 'year') {
     const periods = groupBy.value === 'month' ? monthItems.value : yearItems.value
@@ -297,7 +346,7 @@ const untaggedShare = computed(() => {
 <template>
   <div class="space-y-4">
     <div class="rounded-xl border border-subtle bg-surface/40 p-2">
-      <ExpenseFilterBar v-model="filters" />
+      <ExpenseFilterBar v-model="filters" :single-month="groupBy === 'day'" />
     </div>
 
     <p v-if="error" class="py-6 text-center text-sm text-ruby-text">{{ error }}</p>
@@ -353,6 +402,42 @@ const untaggedShare = computed(() => {
           :format="formatCOP"
           :axis-format="formatCompactCOP"
           :highlight-key="currentMonthKey"
+          show-average
+        />
+        <ul class="mt-4 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <li
+            v-for="entry in categoryLegend"
+            :key="entry.key"
+            class="flex min-w-0 items-center gap-2"
+            data-test="category-legend"
+          >
+            <span class="h-2.5 w-2.5 shrink-0 rounded-sm bg-current" :class="entry.colorClass" />
+            <span class="min-w-0 flex-1 truncate text-foreground" :title="entry.label">
+              {{ entry.label }}
+            </span>
+            <span class="text-muted">{{ shareOf(entry.total) }}</span>
+            <span class="w-24 text-right tabular-nums text-foreground">
+              {{ formatCOP(entry.total) }}
+            </span>
+          </li>
+        </ul>
+      </BaseCard>
+
+      <BaseCard
+        v-else-if="groupBy === 'day'"
+        :title="`Spending by day · ${MONTH_SHORT_EN[(filters.month ?? 1) - 1]} ${filters.year}`"
+      >
+        <template #actions>
+          <span class="flex items-center gap-1.5 text-xs text-muted">
+            <span class="w-4 border-t border-dashed border-foreground/60" />
+            Daily average
+          </span>
+        </template>
+        <StackedColumnChart
+          :items="stackedDayItems"
+          :format="formatCOP"
+          :axis-format="formatCompactCOP"
+          :highlight-key="todayKey"
           show-average
         />
         <ul class="mt-4 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">

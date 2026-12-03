@@ -2,6 +2,7 @@
 import { Volume2 } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
 
+import StepGuide from '@/components/english/StepGuide.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import type { PracticeTexts } from '@/lib/englishPractice'
 import { speak, speechAvailable } from '@/lib/speech'
@@ -35,7 +36,7 @@ onBeforeUnmount(() => stop?.())
 
 <template>
   <div class="space-y-5 text-center">
-    <p class="text-sm text-muted">{{ texts.listeningInstruction }}</p>
+    <StepGuide phase="listening" :practice="practice" :texts="texts" />
 
     <p v-if="!supported" class="text-sm text-muted">{{ texts.noSpeech }}</p>
     <BaseButton v-else :disabled="playing" data-test="play" @click="play">

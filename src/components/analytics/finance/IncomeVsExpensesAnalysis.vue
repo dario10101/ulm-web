@@ -14,12 +14,12 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { useExpenseOptions } from '@/composables/useExpenseOptions'
 import { financeColorClasses } from '@/config/financeVisuals'
 import { formatCOP, formatCompactCOP } from '@/lib/currency'
-import { MONTH_SHORT_EN } from '@/lib/date'
+import { MONTH_SHORT_EN, monthDayPeriods, todayIsoDate } from '@/lib/date'
 import { ApiError } from '@/lib/http'
 import {
   defaultIncomeVsExpensesFilters,
   filtersForView,
-  incomeVsExpensesQuery,
+  incomeVsExpensesQueries,
   type IncomeVsExpensesFilters,
   type IncomeVsExpensesView,
 } from '@/lib/incomeVsExpensesFilters'
@@ -36,7 +36,7 @@ import KpiTile from './KpiTile.vue'
 // pedidos en paralelo, y el cruce (neto, tasa de ahorro) se calcula aca.
 const props = defineProps<{ view: string }>()
 
-const VIEWS: IncomeVsExpensesView[] = ['month', 'year', 'tags']
+const VIEWS: IncomeVsExpensesView[] = ['month', 'year', 'day', 'tags']
 const view = computed<IncomeVsExpensesView>(() =>
   VIEWS.includes(props.view as IncomeVsExpensesView)
     ? (props.view as IncomeVsExpensesView)
@@ -44,7 +44,7 @@ const view = computed<IncomeVsExpensesView>(() =>
 )
 // Por tags solo importan los totales del tag elegido (va como filtro): la
 // agrupacion da igual, se usa la de año por ser la mas barata.
-const GROUP_BY = { month: 'month', year: 'year', tags: 'year' } as const
+const GROUP_BY = { month: 'month', year: 'year', day: 'day', tags: 'year' } as const
 
 const INCOME_COLOR = 'text-emerald-600 dark:text-emerald-400'
 const EXPENSE_COLOR = 'text-rose-600 dark:text-rose-400'
@@ -81,12 +81,12 @@ async function fetchSummaries() {
   const current = ++requestId
   loading.value = true
   error.value = null
-  const query = incomeVsExpensesQuery(filters.value, view.value)
+  const queries = incomeVsExpensesQueries(filters.value, view.value)
   const groupBy = GROUP_BY[view.value]
   try {
     const [incomeResult, expenseResult] = await Promise.all([
-      summarizeIncomes(groupBy, query),
-      summarizeExpenses(groupBy, query),
+      summarizeIncomes(groupBy, queries.income),
+      summarizeExpenses(groupBy, queries.expenses),
     ])
     if (current === requestId) {
       incomes.value = incomeResult
@@ -132,6 +132,7 @@ function totalsByKey(buckets: { key: string; total: number }[] | undefined) {
 }
 
 const selectedYear = computed(() => filters.value.year ?? new Date().getFullYear())
+const selectedMonth = computed(() => filters.value.month ?? new Date().getMonth() + 1)
 
 const periodKeys = computed<{ key: string; label: string; title: string }[]>(() => {
   if (view.value === 'month') {
@@ -141,6 +142,7 @@ const periodKeys = computed<{ key: string; label: string; title: string }[]>(() 
       title: `${name} ${selectedYear.value}`,
     }))
   }
+  if (view.value === 'day') return monthDayPeriods(selectedYear.value, selectedMonth.value)
   // Años: del primero al ultimo con datos en cualquiera de las dos areas, sin huecos.
   const years = [...(incomes.value?.buckets ?? []), ...(expenses.value?.buckets ?? [])].map((b) =>
     Number(b.key),
@@ -178,14 +180,34 @@ const periods = computed<PeriodRow[]>(() => {
 
 const now = new Date()
 const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+const todayKey = todayIsoDate()
 
-// En el año en curso los meses futuros no cuentan (aun no pasaron): la tabla
-// y los conteos de deficit los omiten, el grafico los deja vacios.
-const elapsedPeriods = computed(() =>
-  view.value === 'month' && selectedYear.value === now.getFullYear()
-    ? periods.value.filter((p) => p.key <= currentMonthKey)
-    : periods.value,
+// Columna resaltada: el mes en curso (vista mensual) o el dia de hoy (diaria).
+const highlightKey = computed(() =>
+  view.value === 'month' ? currentMonthKey : view.value === 'day' ? todayKey : undefined,
 )
+
+// En el periodo en curso los meses/dias futuros no cuentan (aun no pasaron):
+// la tabla y los conteos de deficit los omiten, el grafico los deja vacios.
+const elapsedPeriods = computed(() => {
+  if (view.value === 'month' && selectedYear.value === now.getFullYear()) {
+    return periods.value.filter((p) => p.key <= currentMonthKey)
+  }
+  if (view.value === 'day') return periods.value.filter((p) => p.key <= todayKey)
+  return periods.value
+})
+
+// Textos que dependen de la granularidad de la vista.
+const periodNoun = computed(() =>
+  view.value === 'day' ? 'day' : view.value === 'month' ? 'month' : 'year',
+)
+const chartTitle = computed(() => {
+  if (view.value === 'month') return `Income vs expenses · ${selectedYear.value}`
+  if (view.value === 'day') {
+    return `Income vs expenses · ${MONTH_SHORT_EN[selectedMonth.value - 1]} ${selectedYear.value}`
+  }
+  return 'Income vs expenses by year'
+})
 
 const groupedItems = computed<GroupedItem[]>(() =>
   periods.value.map((p) => ({
@@ -248,7 +270,7 @@ const kpis = computed(() => {
     ]
   }
 
-  const noun = view.value === 'month' ? 'month' : 'year'
+  const noun = periodNoun.value
   const deficits = elapsedPeriods.value.filter((p) => p.net < 0).length
   const best = [...elapsedPeriods.value]
     .filter((p) => p.rate !== null)
@@ -323,17 +345,13 @@ const periodLabel = computed(() => {
 
       <!-- Mes / año: columnas lado a lado + neto (con deficit bajo el cero) + tabla -->
       <template v-if="view !== 'tags'">
-        <BaseCard
-          :title="
-            view === 'month' ? `Income vs expenses · ${selectedYear}` : 'Income vs expenses by year'
-          "
-        >
+        <BaseCard :title="chartTitle">
           <GroupedColumnChart
             :series="SERIES"
             :items="groupedItems"
             :format="formatCOP"
             :axis-format="formatCompactCOP"
-            :highlight-key="view === 'month' ? currentMonthKey : undefined"
+            :highlight-key="highlightKey"
           >
             <template #tooltip-footer="{ item }">
               <p
@@ -350,7 +368,7 @@ const periodLabel = computed(() => {
           </GroupedColumnChart>
         </BaseCard>
 
-        <BaseCard :title="view === 'month' ? 'Net saved per month' : 'Net saved per year'">
+        <BaseCard :title="`Net saved per ${periodNoun}`">
           <template #actions>
             <span class="text-xs text-muted">Below zero = spent more than earned</span>
           </template>
@@ -358,18 +376,24 @@ const periodLabel = computed(() => {
             :items="netItems"
             :format="formatCOP"
             :axis-format="formatCompactCOP"
-            :highlight-key="view === 'month' ? currentMonthKey : undefined"
-            :show-average="view === 'month'"
+            :highlight-key="highlightKey"
+            :show-average="view === 'month' || view === 'day'"
             :show-delta="view === 'year'"
           />
         </BaseCard>
 
-        <BaseCard :title="view === 'month' ? 'Month by month' : 'Year by year'">
+        <BaseCard
+          :title="
+            view === 'month' ? 'Month by month' : view === 'day' ? 'Day by day' : 'Year by year'
+          "
+        >
           <div class="overflow-x-auto">
             <table class="w-full min-w-[32rem] text-left text-sm tabular-nums">
               <thead>
                 <tr class="text-xs text-muted">
-                  <th class="pb-2 font-medium">{{ view === 'month' ? 'Month' : 'Year' }}</th>
+                  <th class="pb-2 font-medium">
+                    {{ view === 'month' ? 'Month' : view === 'day' ? 'Day' : 'Year' }}
+                  </th>
                   <th class="pb-2 text-right font-medium">Income</th>
                   <th class="pb-2 text-right font-medium">Expenses</th>
                   <th class="pb-2 text-right font-medium">Net</th>

@@ -15,7 +15,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { useIncomeOptions } from '@/composables/useIncomeOptions'
 import { financeColorClasses } from '@/config/financeVisuals'
 import { formatCOP, formatCompactCOP } from '@/lib/currency'
-import { MONTH_SHORT_EN } from '@/lib/date'
+import { MONTH_SHORT_EN, monthDayPeriods, todayIsoDate } from '@/lib/date'
 import { expenseDateRange } from '@/lib/expenseFilters'
 import { ApiError } from '@/lib/http'
 import {
@@ -37,10 +37,12 @@ import KpiTile from './KpiTile.vue'
 // URL (ver FinanceAnalysisPage); aca se piden los agregados al backend.
 const props = defineProps<{ view: string }>()
 
-const VIEWS: IncomeAnalysisView[] = ['source', 'subcategory', 'tags', 'year', 'month']
+const VIEWS: IncomeAnalysisView[] = ['source', 'subcategory', 'tags', 'year', 'month', 'day']
 const view = computed<IncomeAnalysisView>(() =>
-  VIEWS.includes(props.view as IncomeAnalysisView) ? (props.view as IncomeAnalysisView) : 'source',
+  VIEWS.includes(props.view as IncomeAnalysisView) ? (props.view as IncomeAnalysisView) : 'month',
 )
+// Vistas de serie de tiempo (columnas apiladas + desglose).
+const isTimeSeries = computed(() => ['year', 'month', 'day'].includes(view.value))
 
 const { sources, subcategories, ensureLoaded } = useIncomeOptions()
 onMounted(ensureLoaded)
@@ -183,7 +185,22 @@ const yearItems = computed<StackedItem[]>(() => {
   })
 })
 
-const periodItems = computed(() => (view.value === 'month' ? monthItems.value : yearItems.value))
+// Dia: todos los dias del mes elegido (dias sin ingresos = columna vacia).
+const selectedMonth = computed(() => filters.value.month ?? new Date().getMonth() + 1)
+const dayItems = computed<StackedItem[]>(() => {
+  const byKey = new Map((summary.value?.buckets ?? []).map((b) => [b.key, b]))
+  return monthDayPeriods(selectedYear.value, selectedMonth.value).map((day) =>
+    toStacked(day.key, day.label, day.title, byKey.get(day.key)),
+  )
+})
+
+const periodItems = computed(() =>
+  view.value === 'month'
+    ? monthItems.value
+    : view.value === 'day'
+      ? dayItems.value
+      : yearItems.value,
+)
 
 function periodTotal(item: StackedItem): number {
   return item.segments.reduce((sum, s) => sum + s.value, 0)
@@ -191,6 +208,17 @@ function periodTotal(item: StackedItem): number {
 
 const now = new Date()
 const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+const todayKey = todayIsoDate()
+const highlightKey = computed(() =>
+  view.value === 'month' ? currentMonthKey : view.value === 'day' ? todayKey : undefined,
+)
+
+// Dias que cuentan para el promedio diario: en el mes en curso solo los
+// transcurridos; en uno futuro, ninguno.
+const elapsedDays = computed(() => {
+  const days = dayItems.value
+  return days.filter((d) => d.key <= todayKey).length
+})
 
 // Meses que cuentan para promedios: en el año en curso solo los transcurridos
 // (promediar contra 12 subestimaria el ingreso mensual real).
@@ -248,6 +276,22 @@ const kpis = computed<Kpi[]>(() => {
             hint: best?.meta,
           },
     )
+    return result.slice(0, 4)
+  }
+
+  if (view.value === 'day') {
+    const days = elapsedDays.value
+    const best = [...dayItems.value].sort((a, b) => periodTotal(b) - periodTotal(a))[0]
+    result.push({
+      label: 'Daily average',
+      value: formatCOP(days ? s.total / days : 0),
+      hint: days && days < dayItems.value.length ? `Over ${days} elapsed days` : undefined,
+    })
+    result.push({
+      label: 'Best day',
+      value: best && periodTotal(best) ? formatCOP(periodTotal(best)) : '—',
+      hint: best && periodTotal(best) ? best.meta : undefined,
+    })
     return result.slice(0, 4)
   }
 
@@ -386,10 +430,16 @@ const stackNoun = computed(() => (stackBy.value === 'subcategory' ? 'subcategory
         </p>
       </BaseCard>
 
-      <!-- Año / mes: serie de tiempo apilada por fuente (o subcategoria con una sola fuente) -->
-      <template v-else>
+      <!-- Año / mes / dia: serie de tiempo apilada por fuente (o subcategoria con una sola fuente) -->
+      <template v-else-if="isTimeSeries">
         <BaseCard
-          :title="view === 'month' ? `Income by month · ${selectedYear}` : 'Income by year'"
+          :title="
+            view === 'month'
+              ? `Income by month · ${selectedYear}`
+              : view === 'day'
+                ? `Income by day · ${MONTH_SHORT_EN[selectedMonth - 1]} ${selectedYear}`
+                : 'Income by year'
+          "
         >
           <template #actions>
             <span class="text-xs text-muted">
@@ -400,8 +450,8 @@ const stackNoun = computed(() => (stackBy.value === 'subcategory' ? 'subcategory
             :items="periodItems"
             :format="formatCOP"
             :axis-format="formatCompactCOP"
-            :highlight-key="view === 'month' ? currentMonthKey : undefined"
-            :show-average="view === 'month'"
+            :highlight-key="highlightKey"
+            :show-average="view === 'month' || view === 'day'"
             :show-delta="view === 'year'"
           />
         </BaseCard>
@@ -417,7 +467,7 @@ const stackNoun = computed(() => (stackBy.value === 'subcategory' ? 'subcategory
                 <th class="pb-2 text-right font-medium">Total</th>
                 <th class="pb-2 text-right font-medium">Share</th>
                 <th class="hidden pb-2 text-right font-medium sm:table-cell">
-                  {{ view === 'month' ? 'Per month' : 'Per year' }}
+                  {{ view === 'month' ? 'Per month' : view === 'day' ? 'Per day' : 'Per year' }}
                 </th>
               </tr>
             </thead>
@@ -445,7 +495,14 @@ const stackNoun = computed(() => (stackBy.value === 'subcategory' ? 'subcategory
                   {{
                     formatCOP(
                       entry.total /
-                        Math.max(1, view === 'month' ? elapsedMonths : periodItems.length),
+                        Math.max(
+                          1,
+                          view === 'month'
+                            ? elapsedMonths
+                            : view === 'day'
+                              ? elapsedDays
+                              : periodItems.length,
+                        ),
                     )
                   }}
                 </td>

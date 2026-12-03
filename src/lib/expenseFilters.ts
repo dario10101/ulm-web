@@ -28,6 +28,8 @@ export interface ExpenseFilterState extends DateFilterFields {
   tagIds: number[]
   minAmount: string
   maxAmount: string
+  /** Nombre exacto (sin distinguir mayusculas); vacio = cualquiera. */
+  name: string
 }
 
 /** Parametros de filtro que entienden /expenses/ y /expenses/summary. */
@@ -39,6 +41,7 @@ export interface ExpenseFilterQuery {
   tagIds?: number[]
   minAmount?: number
   maxAmount?: number
+  name?: string
 }
 
 /** Por defecto: modo año/mes/dia con la fecha de hoy. `depth` permite a
@@ -59,6 +62,7 @@ export function defaultExpenseFilters(
     tagIds: [],
     minAmount: '',
     maxAmount: '',
+    name: '',
   }
 }
 
@@ -98,6 +102,7 @@ export function expenseFilterQuery(state: ExpenseFilterState): ExpenseFilterQuer
     tagIds: state.tagIds.length ? state.tagIds : undefined,
     minAmount: state.minAmount ? Number(state.minAmount) : undefined,
     maxAmount: state.maxAmount ? Number(state.maxAmount) : undefined,
+    name: state.name.trim() || undefined,
   }
 }
 
@@ -108,7 +113,8 @@ export function hasExtraExpenseFilters(state: ExpenseFilterState): boolean {
     state.paymentMethodIds.length > 0 ||
     state.tagIds.length > 0 ||
     state.minAmount !== '' ||
-    state.maxAmount !== ''
+    state.maxAmount !== '' ||
+    state.name.trim() !== ''
   )
 }
 

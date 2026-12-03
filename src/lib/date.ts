@@ -110,3 +110,28 @@ export function previousMonth(
     ? { year: year - 1, monthIndex: 11 }
     : { year, monthIndex: monthIndex - 1 }
 }
+
+const WEEKDAY_SHORT_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+export interface DayPeriod {
+  /** "2026-09-05": mismo formato que los buckets `day` de los resumenes. */
+  key: string
+  /** Etiqueta corta del eje ("5"). */
+  label: string
+  /** Etiqueta larga para tooltips y tablas ("Sat 5 Sep 2026"). */
+  title: string
+}
+
+/** Todos los dias de un mes (month 1-12), para ejes continuos de las vistas diarias. */
+export function monthDayPeriods(year: number, month: number): DayPeriod[] {
+  const prefix = `${year}-${String(month).padStart(2, '0')}`
+  return Array.from({ length: daysInMonth(year, month - 1) }, (_, i) => {
+    const day = i + 1
+    const weekday = WEEKDAY_SHORT_EN[new Date(year, month - 1, day).getDay()]
+    return {
+      key: `${prefix}-${String(day).padStart(2, '0')}`,
+      label: String(day),
+      title: `${weekday} ${day} ${MONTH_SHORT_EN[month - 1]} ${year}`,
+    }
+  })
+}

@@ -2,6 +2,7 @@
 import { X } from '@lucide/vue'
 import { onDeactivated, onMounted, ref } from 'vue'
 
+import ExpenseNameInput from '@/components/expenses/ExpenseNameInput.vue'
 import NewCatalogLink from '@/components/finance/NewCatalogLink.vue'
 import TagPicker from '@/components/finance/TagPicker.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -11,7 +12,6 @@ import { financeColorClasses, financeIcon } from '@/config/financeVisuals'
 import { formatAmountInput, parseAmountInput } from '@/lib/currency'
 import { todayIsoDate } from '@/lib/date'
 import { ApiError } from '@/lib/http'
-import { uppercaseInputValue } from '@/lib/text'
 import { createExpense } from '@/services/expensesApi'
 
 // Formulario de gasto: end-to-end real contra la API (ver expensesApi).
@@ -122,14 +122,11 @@ onDeactivated(() => {
       <div class="flex flex-wrap items-end gap-6">
         <label class="text-sm">
           <span class="mb-1 block text-muted">Name *</span>
-          <input
-            :value="expenseName"
-            type="text"
+          <ExpenseNameInput
+            v-model="expenseName"
             placeholder="e.g. WEEKLY GROCERIES"
-            maxlength="200"
             required
-            class="w-44 rounded-lg border border-subtle bg-surface px-2 py-1.5 text-sm uppercase"
-            @input="expenseName = uppercaseInputValue($event)"
+            input-class="w-44 rounded-lg border border-subtle bg-surface px-2 py-1.5 text-sm"
           />
         </label>
 

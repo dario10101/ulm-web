@@ -5,7 +5,17 @@ import IncomeVsExpensesAnalysis from '../src/components/analytics/finance/Income
 import * as expensesApi from '../src/services/expensesApi'
 import * as incomesApi from '../src/services/incomesApi'
 
-vi.mock('@/services/incomesApi', () => ({ summarizeIncomes: vi.fn() }))
+vi.mock('@/services/incomesApi', () => ({
+  summarizeIncomes: vi.fn(),
+  getIncomeOptions: vi.fn(() =>
+    Promise.resolve({
+      sources: [{ id: 1, name: 'Salario', type: 'DIRECT', status: 'ENABLED' }],
+      subcategories: [{ id: 10, source_id: 1, name: 'BASE', type: 'DIRECT', status: 'ENABLED' }],
+      tags: [],
+      interest_end_balances: [],
+    }),
+  ),
+}))
 vi.mock('@/services/expensesApi', () => ({
   summarizeExpenses: vi.fn(),
   getExpenseOptions: vi.fn(() =>
@@ -120,5 +130,26 @@ describe('IncomeVsExpensesAnalysis', () => {
     expect(text).toContain('Total moved')
     expect(text).toContain('kept $ 700')
     expect(text).toContain('expenses are 30% of its income')
+  })
+
+  it('diaria: pide los dias del mes en curso y la tabla llega hasta hoy', async () => {
+    vi.mocked(incomesApi.summarizeIncomes).mockResolvedValue(
+      summary([bucket('2026-03-01', 1000)], 1000) as never,
+    )
+    vi.mocked(expensesApi.summarizeExpenses).mockResolvedValue(
+      summary([bucket('2026-03-02', 400), bucket('2026-03-14', 100)], 500) as never,
+    )
+
+    const wrapper = mount(IncomeVsExpensesAnalysis, { props: { view: 'day' } })
+    await flushPromises()
+
+    const query = { startDate: '2026-03-01', endDate: '2026-03-31', tagIds: undefined }
+    expect(incomesApi.summarizeIncomes).toHaveBeenCalledWith('day', query)
+    expect(expensesApi.summarizeExpenses).toHaveBeenCalledWith('day', query)
+    expect(wrapper.findAll('[data-test^="group-2026-03-"]')).toHaveLength(31)
+    const text = wrapper.text()
+    expect(text).toContain('Income vs expenses · Mar 2026')
+    expect(text).toContain('Sun 15 Mar 2026')
+    expect(text).not.toContain('Mon 16 Mar 2026')
   })
 })

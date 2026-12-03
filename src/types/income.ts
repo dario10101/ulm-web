@@ -87,7 +87,7 @@ export interface InterestIncomePayload extends DirectIncomePayload {
 
 // --- Analisis (GET /incomes/summary) ---
 
-export type IncomeGroupBy = 'source' | 'subcategory' | 'tag' | 'month' | 'year'
+export type IncomeGroupBy = 'source' | 'subcategory' | 'tag' | 'month' | 'year' | 'day'
 export type IncomeStackBy = 'source' | 'subcategory'
 
 export interface IncomeSummarySegment {

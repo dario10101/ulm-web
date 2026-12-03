@@ -17,7 +17,7 @@ import { sourceColor, subcategoryColor } from '@/lib/incomeColors'
 // Barra de filtros de "Finance analysis -> Income". Reglas (ver
 // incomeAnalysisFilters.ts): subcategorias solo con una unica fuente; en la
 // vista por subcategoria la fuente es de seleccion unica y obligatoria; en
-// la vista por mes la fecha es un solo año.
+// la vista por mes la fecha es un solo año, y en la diaria un solo mes.
 const props = defineProps<{ view: IncomeAnalysisView }>()
 const model = defineModel<IncomeAnalysisFilters>({ required: true })
 
@@ -111,7 +111,11 @@ const CONTROL = 'h-8 rounded-lg border border-subtle bg-surface px-2 text-xs tex
 
 <template>
   <div class="flex flex-wrap items-center gap-2">
-    <DateFilterControls v-model="model" :single-year="view === 'month'" />
+    <DateFilterControls
+      v-model="model"
+      :single-year="view === 'month'"
+      :single-month="view === 'day'"
+    />
 
     <span class="mx-1 hidden h-5 w-px bg-subtle sm:block" />
 

@@ -61,7 +61,7 @@ export interface ExpenseCreatePayload {
   tag_ids?: number[]
 }
 
-export type ExpenseGroupBy = 'category' | 'tag' | 'payment_method' | 'month' | 'year'
+export type ExpenseGroupBy = 'category' | 'tag' | 'payment_method' | 'month' | 'year' | 'day'
 
 export interface ExpenseSummarySegment {
   key: string

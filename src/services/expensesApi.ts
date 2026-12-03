@@ -40,6 +40,7 @@ function filterSearchParams(params: ExpenseFilterQuery): URLSearchParams {
   for (const tagId of params.tagIds ?? []) query.append('tag_ids', String(tagId))
   if (params.minAmount != null) query.set('min_amount', String(params.minAmount))
   if (params.maxAmount != null) query.set('max_amount', String(params.maxAmount))
+  if (params.name) query.set('name', params.name)
   return query
 }
 
@@ -49,6 +50,12 @@ export function listExpenses(params: ListExpensesParams = {}): Promise<ExpensePa
   query.set('page_size', String(params.pageSize ?? 10))
 
   return getJson<ExpensePage>(`/expenses/?${query.toString()}`)
+}
+
+/** Nombres ya usados que empiezan por `prefix` (autocompletado). */
+export function suggestExpenseNames(prefix: string, limit = 8): Promise<string[]> {
+  const query = new URLSearchParams({ q: prefix, limit: String(limit) })
+  return getJson<string[]>(`/expenses/names?${query.toString()}`)
 }
 
 /** Mismos filtros que el listado, agregados por `groupBy` (para graficos). */

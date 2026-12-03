@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ArrowRight,
   BarChart3,
   Check,
   Copy,
@@ -25,6 +26,7 @@ import {
   getNextWeekRange,
   listCategories,
   listWeekTasks,
+  moveTaskToNextDay,
   updateTask,
   updateTaskStatus,
 } from '@/services/checklistsApi'
@@ -36,6 +38,7 @@ import {
   parseIsoDate,
   todayIsoDate,
 } from '@/lib/date'
+import { defaultActiveDay, warnPendingOn } from '@/lib/checklistWeek'
 import { ApiError } from '@/lib/http'
 import type { Category, Importance, Task, TaskStatus, Week, WeekRange } from '@/types/checklist'
 
@@ -94,6 +97,26 @@ const todayDay = computed(() => {
   return inRange ? isoWeekday() : null
 })
 
+const lastWeekday = computed(() =>
+  week.value ? isoWeekday(parseIsoDate(week.value.last_day)) : null,
+)
+
+const pendingByDay = computed(() => {
+  const counts = new Map<number, number>()
+  for (const t of tasks.value) {
+    if (t.status === 'PENDING') counts.set(t.day_of_week, (counts.get(t.day_of_week) ?? 0) + 1)
+  }
+  return counts
+})
+
+// Punto rojo en la pestana: cuantas tareas sin marcar quedan en ese dia, solo
+// en los dias que ya toca revisar (ver warnPendingOn). 0 = sin punto.
+function pendingWarning(dayValue: number): number {
+  if (!week.value) return 0
+  const count = pendingByDay.value.get(dayValue) ?? 0
+  return count && warnPendingOn(week.value, dayValue, todayIsoDate()) ? count : 0
+}
+
 function dayTabTextClass(day: { value: number }): string {
   if (day.value === todayDay.value) return 'text-accent-text font-semibold'
   return activeDay.value === day.value ? 'text-foreground' : 'text-muted'
@@ -139,6 +162,7 @@ async function load() {
     ])
     categories.value = categoriesResponse
     week.value = weekResponse
+    activeDay.value = defaultActiveDay(weekResponse, todayIsoDate())
     tasks.value = weekResponse ? await listWeekTasks(weekResponse.id) : []
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'Could not load this week.'
@@ -249,6 +273,17 @@ async function submitTaskForm() {
     taskFormError.value = err instanceof ApiError ? err.message : 'Could not save the task.'
   } finally {
     taskFormSaving.value = false
+  }
+}
+
+async function handleMoveToNextDay(task: Task) {
+  error.value = null
+  try {
+    const updated = await moveTaskToNextDay(task.id)
+    const index = tasks.value.findIndex((t) => t.id === updated.id)
+    if (index !== -1) tasks.value[index] = updated
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : 'Could not move the task.'
   }
 }
 
@@ -406,7 +441,7 @@ onMounted(load)
           {{
             mode === 'TRACK'
               ? 'Tap the check or the cross to mark a task, no extra steps.'
-              : 'Edit mode: tap the pencil to edit a task, or the trash to delete it right away.'
+              : 'Edit mode: pencil to edit, arrow to move to the next day, trash to delete right away.'
           }}
         </p>
       </div>
@@ -501,6 +536,12 @@ onMounted(load)
           @click="activeDay = day.value"
         >
           {{ day.label }}
+          <span
+            v-if="pendingWarning(day.value)"
+            class="absolute right-1 top-1 h-2 w-2 rounded-full bg-ruby"
+            :title="`${pendingWarning(day.value)} task(s) still pending`"
+            :aria-label="`${pendingWarning(day.value)} task(s) still pending`"
+          />
           <span
             v-if="day.value === todayDay"
             class="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-accent-text"
@@ -627,6 +668,19 @@ onMounted(load)
                           @click="openEditTaskForm(task)"
                         >
                           <Pencil class="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          :title="
+                            task.day_of_week === lastWeekday
+                              ? 'Already on the last day of the week'
+                              : 'Move to next day'
+                          "
+                          :disabled="task.day_of_week === lastWeekday"
+                          class="rounded p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted"
+                          @click="handleMoveToNextDay(task)"
+                        >
+                          <ArrowRight class="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"

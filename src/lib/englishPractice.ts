@@ -101,6 +101,9 @@ const TEXTS = {
     suggestCompleted: 'You mastered every word of your level. Try',
     changeLevel: 'Change level',
     notNow: 'Not now',
+    guideShow: 'Why & how',
+    guideHide: 'Hide',
+    partOf: 'Part {n} of {total}',
   },
   es: {
     stepVocabulary: 'Vocabulario',
@@ -166,6 +169,9 @@ const TEXTS = {
     suggestCompleted: 'Dominaste todas las palabras de tu nivel. Prueba',
     changeLevel: 'Cambiar de nivel',
     notNow: 'Ahora no',
+    guideShow: 'Para qué y cómo',
+    guideHide: 'Ocultar',
+    partOf: 'Parte {n} de {total}',
   },
 } as const
 
@@ -173,4 +179,169 @@ export type PracticeTexts = { [K in keyof (typeof TEXTS)['en']]: string }
 
 export function practiceTexts(lang: InstructionsLang): PracticeTexts {
   return TEXTS[lang]
+}
+
+// --- Guia de cada paso (que se entrena, como se hace) ---
+
+/** Cada pantalla de la practica; writing y speaking tienen dos fases. */
+export type GuidePhase =
+  'vocabulary' | 'listening' | 'dictation' | 'writing' | 'speakingRead' | 'speakingFree'
+
+export interface StepGuide {
+  /** Habilidad del paso (la misma etiqueta de la barra de pasos). */
+  skill: string
+  /** Fase dentro del paso, si tiene varias (ej. "Parte 1 de 2 · Dictado"). */
+  part?: string
+  /** Que hacer ahora, en una linea (siempre visible). */
+  action: string
+  /** Que se entrena y por que sirve. */
+  goal: string
+  /** Como funciona: reglas concretas, con los valores del nivel. */
+  how: string[]
+}
+
+interface GuideConfig {
+  writing_min_chars: number
+  free_speaking_seconds: number
+}
+
+/** Tope de la lectura en voz alta, en minutos (READING_MAX_SECONDS = 120 del backend). */
+const READING_MAX_MINUTES = 2
+
+/**
+ * Guia de cada fase en el idioma de las instrucciones. Solo afirma lo que la
+ * practica realmente hace: ver la palabra o el texto se registra y alimenta
+ * la sugerencia de nivel (english_level_suggestion.py); el dictado, la
+ * respuesta escrita y el speaking se revisan en el feedback del cierre.
+ */
+export function stepGuide(
+  phase: GuidePhase,
+  lang: InstructionsLang,
+  config: GuideConfig,
+): StepGuide {
+  const t = TEXTS[lang]
+  const part = (n: number, name: string) =>
+    `${t.partOf.replace('{n}', String(n)).replace('{total}', '2')} · ${name}`
+  const min = config.writing_min_chars
+  const secs = config.free_speaking_seconds
+  const es = lang === 'es'
+
+  switch (phase) {
+    case 'vocabulary':
+      return {
+        skill: t.stepVocabulary,
+        action: t.vocabularyInstruction,
+        goal: es
+          ? 'Recordar la palabra a partir de una imagen, sin verla escrita. Sacarla de la memoria la fija mucho mejor que volver a leerla.'
+          : 'Recall the word from a picture, without seeing it written. Pulling it from memory fixes it far better than re-reading it.',
+        how: es
+          ? [
+              'Escribe una letra por casilla: se revisa sola al llenarlas todas.',
+              'Un sinónimo del mismo largo también cuenta como correcto.',
+              '¿Atascado? Primero la pista, después "Ver la palabra". Intenta sin ellas: cuántas veces ves la palabra se usa para sugerirte el nivel.',
+            ]
+          : [
+              'Type one letter per box: it checks itself once every box is filled.',
+              'A synonym of the same length also counts as correct.',
+              'Stuck? Try the hint first, then "Show word". Try without them: how often you reveal the word is used to suggest your level.',
+            ],
+      }
+    case 'listening':
+      return {
+        skill: t.stepListening,
+        action: t.listeningInstruction,
+        goal: es
+          ? 'Entrenar el oído con la palabra dentro de una frase real, leída a la velocidad de tu nivel.'
+          : 'Train your ear with the word inside a real sentence, read at the speed of your level.',
+        how: es
+          ? [
+              'Escúchala las veces que necesites.',
+              'Intenta entenderla de oído antes de ver el texto: verlo queda registrado y se usa para sugerirte el nivel.',
+              'En el siguiente paso escribirás esta misma frase (dictado).',
+            ]
+          : [
+              'Play it as many times as you need.',
+              'Try to understand it by ear before showing the text: showing it is recorded and used to suggest your level.',
+              'In the next step you will write this same sentence (dictation).',
+            ],
+      }
+    case 'dictation':
+      return {
+        skill: t.stepWriting,
+        part: part(1, t.feedbackDictation),
+        action: t.dictationInstruction,
+        goal: es
+          ? 'Pasar lo que oyes a palabras escritas: une el sonido con la ortografía.'
+          : 'Turn what you hear into written words: it links sound and spelling.',
+        how: es
+          ? [
+              '"Revisar" la compara palabra por palabra y te muestra la frase original.',
+              'Bien o mal, sigues adelante: el resultado entra en la retroalimentación final.',
+            ]
+          : [
+              '"Check" compares it word by word and shows you the original sentence.',
+              'Right or wrong, you move on: the result goes into the final feedback.',
+            ],
+      }
+    case 'writing':
+      return {
+        skill: t.stepWriting,
+        part: part(2, es ? 'Tu respuesta' : 'Your answer'),
+        action: t.writingInstruction,
+        goal: es
+          ? 'Producir inglés propio: responder con tus palabras, no solo reconocerlas.'
+          : 'Produce your own English: answer in your own words, not just recognize them.',
+        how: es
+          ? [
+              `Escribe al menos ${min} caracteres. Si puedes, usa la palabra de hoy.`,
+              'Frases cortas y simples mejor que traducir palabra por palabra.',
+              'Aquí no hay corrección: los errores se revisan en la retroalimentación del final.',
+            ]
+          : [
+              `Write at least ${min} characters. Use today's word if you can.`,
+              'Short, simple sentences beat translating word by word.',
+              'No corrections here: mistakes are reviewed in the feedback at the end.',
+            ],
+      }
+    case 'speakingRead':
+      return {
+        skill: t.stepSpeaking,
+        part: part(1, es ? 'Lectura en voz alta' : 'Read aloud'),
+        action: t.speakingReadInstruction,
+        goal: es
+          ? 'Practicar pronunciación y fluidez leyendo un texto corto con la palabra.'
+          : 'Practice pronunciation and fluency by reading a short text with the word.',
+        how: es
+          ? [
+              `Graba, lee con calma y detén la grabación (máximo ${READING_MAX_MINUTES} minutos).`,
+              'Verás qué palabras se entendieron; puedes grabar de nuevo.',
+              'Cada grabación se transcribe con IA (gasta tokens).',
+            ]
+          : [
+              `Record, read calmly and stop the recording (${READING_MAX_MINUTES} minutes max).`,
+              'You will see which words were understood; you can record again.',
+              'Each recording is transcribed with AI (uses tokens).',
+            ],
+      }
+    case 'speakingFree':
+      return {
+        skill: t.stepSpeaking,
+        part: part(2, es ? 'Habla libre' : 'Free speaking'),
+        action: t.speakingFreeInstruction,
+        goal: es
+          ? 'Hablar sin guion: responder como en una conversación real.'
+          : 'Speak without a script: answer as in a real conversation.',
+        how: es
+          ? [
+              `Tienes hasta ${secs} segundos.`,
+              'Equivocarse está bien: la retroalimentación revisa lo que dijiste y si respondiste la pregunta.',
+              'Cada grabación se transcribe con IA (gasta tokens).',
+            ]
+          : [
+              `You have up to ${secs} seconds.`,
+              'Mistakes are fine: the feedback reviews what you said and whether you answered the question.',
+              'Each recording is transcribed with AI (uses tokens).',
+            ],
+      }
+  }
 }

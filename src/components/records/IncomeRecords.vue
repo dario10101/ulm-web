@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Pencil, Trash2, TrendingUp } from '@lucide/vue'
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 
 import TagListPopover from '@/components/finance/TagListPopover.vue'
 import IncomeFilterBar from '@/components/income/IncomeFilterBar.vue'
@@ -9,7 +9,9 @@ import InterestIncomeForm from '@/components/quick-add/income/InterestIncomeForm
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { balanceKeyOf, useIncomeOptions } from '@/composables/useIncomeOptions'
+import { usePageSize } from '@/composables/usePageSize'
 import { formatCOP } from '@/lib/currency'
 import { MONTH_SHORT_EN, parseIsoDate } from '@/lib/date'
 import { ApiError } from '@/lib/http'
@@ -24,8 +26,9 @@ import type { DirectIncome, IncomeKind, IncomePage, InterestIncome } from '@/typ
 // "View records -> Income": mismo esquema que gastos (barra de filtros +
 // tabla paginada + editar/borrar), con un selector Direct/Interest porque
 // son dos tablas con columnas distintas. Cada tipo guarda sus propios
-// filtros y pagina, y se carga la primera vez que se abre.
-const PAGE_SIZE = 10
+// filtros y pagina, y se carga la primera vez que se abre. El tamano de
+// pagina es uno solo para ambos (preferencia de la lista).
+const pageSize = usePageSize('records.income')
 
 const { ensureLoaded, setEndBalance } = useIncomeOptions()
 
@@ -46,7 +49,7 @@ async function fetchPage(target: IncomeKind = kind.value) {
   const params = {
     ...incomeFilterQuery(filters[target]),
     page: pageNum[target],
-    pageSize: PAGE_SIZE,
+    pageSize: pageSize.value,
   }
   try {
     if (target === 'direct') directPage.value = await listIncomes('direct', params)
@@ -77,6 +80,21 @@ function goToPage(newPage: number) {
   pageNum[kind.value] = newPage
   fetchPage()
 }
+
+// Cambia para ambos tipos: el otro se vuelve a pedir al abrirlo.
+function setPageSize(size: number) {
+  pageSize.value = size
+  pageNum.direct = 1
+  pageNum.interest = 1
+  if (kind.value === 'direct') interestPage.value = null
+  else directPage.value = null
+  fetchPage()
+}
+
+// Suma de los registros de la pagina visible (no de todo el filtro).
+const pageTotal = computed(() =>
+  (currentPage()?.items ?? []).reduce((sum, item) => sum + item.amount, 0),
+)
 
 function formatPeriod(isoDate: string): string {
   const date = parseIsoDate(isoDate)
@@ -250,6 +268,17 @@ const ACTION_BUTTON = 'rounded-md p-1.5 text-muted hover:bg-surface-hover'
             </td>
           </tr>
         </tbody>
+        <tfoot>
+          <tr class="border-t border-subtle" data-test="income-page-total">
+            <td colspan="3" class="pt-2 text-right text-xs font-medium text-muted">
+              Page total ({{ directPage.items.length }})
+            </td>
+            <td class="whitespace-nowrap pt-2 font-semibold text-success-text">
+              {{ formatCOP(pageTotal) }}
+            </td>
+            <td colspan="3" />
+          </tr>
+        </tfoot>
       </table>
 
       <!-- Intereses: mas columnas (la conciliacion del mes), con scroll horizontal en pantallas chicas -->
@@ -340,38 +369,32 @@ const ACTION_BUTTON = 'rounded-md p-1.5 text-muted hover:bg-surface-hover'
               </td>
             </tr>
           </tbody>
+          <tfoot>
+            <tr class="border-t border-subtle tabular-nums" data-test="income-page-total">
+              <td colspan="7" class="pt-2 text-right text-xs font-medium text-muted">
+                Page total ({{ interestPage.items.length }})
+              </td>
+              <td
+                class="whitespace-nowrap pt-2 font-semibold"
+                :class="pageTotal < 0 ? 'text-ruby-text' : 'text-success-text'"
+              >
+                {{ formatCOP(pageTotal) }}
+              </td>
+              <td colspan="3" />
+            </tr>
+          </tfoot>
         </table>
       </div>
 
-      <div
+      <PaginationBar
         v-if="!loading && !error && currentPage()?.items.length"
-        class="mt-4 flex items-center justify-between text-sm text-muted"
-      >
-        <span>
-          Page {{ currentPage()!.page }} of {{ currentPage()!.total_pages || 1 }} ({{
-            currentPage()!.total
-          }}
-          total)
-        </span>
-        <div class="flex gap-2">
-          <button
-            type="button"
-            class="rounded-md border border-subtle px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40"
-            :disabled="pageNum[kind] <= 1"
-            @click="goToPage(pageNum[kind] - 1)"
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            class="rounded-md border border-subtle px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40"
-            :disabled="pageNum[kind] >= currentPage()!.total_pages"
-            @click="goToPage(pageNum[kind] + 1)"
-          >
-            Next
-          </button>
-        </div>
-      </div>
+        :page="currentPage()!.page"
+        :total-pages="currentPage()!.total_pages"
+        :total="currentPage()!.total"
+        :page-size="pageSize"
+        @update:page="goToPage"
+        @update:page-size="setPageSize"
+      />
     </BaseCard>
 
     <!-- Edicion: el mismo form del alta, en modo edicion (prop `record`). -->

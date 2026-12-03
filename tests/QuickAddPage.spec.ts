@@ -48,6 +48,21 @@ describe('QuickAddPage', () => {
     expect(wrapper.text()).toContain('New weight')
   })
 
+  it('con un tipo elegido ofrece ir a sus registros (las tareas, al calendario)', async () => {
+    const { wrapper } = await mountAt('/admin/quick-add')
+    expect(wrapper.find('[data-test="view-records-link"]').exists()).toBe(false)
+
+    const expense = await mountAt('/admin/quick-add/expense')
+    const link = expense.wrapper.get('[data-test="view-records-link"]')
+    expect(link.text()).toBe('View expense records')
+    expect(link.attributes('href')).toBe('/admin/records/expense')
+
+    const task = await mountAt('/admin/quick-add/task')
+    expect(task.wrapper.get('[data-test="view-records-link"]').attributes('href')).toBe(
+      '/admin/calendar',
+    )
+  })
+
   it('redirige al menu si el tipo no existe o no esta implementado', async () => {
     for (const type of ['nope', 'workout']) {
       const { router } = await mountAt(`/admin/quick-add/${type}`)

@@ -21,9 +21,11 @@ import WeightFormDialog from '@/components/records/WeightFormDialog.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { financeColorClasses, financeIcon } from '@/config/financeVisuals'
 import { mealTypeLabel } from '@/config/mealTypes'
 import { useAuth } from '@/composables/useAuth'
+import { usePageSize } from '@/composables/usePageSize'
 import { recordParamPanels } from '@/config/paramPanels'
 import { recordTypes, type RecordType } from '@/config/recordTypes'
 import { formatCOP } from '@/lib/currency'
@@ -44,7 +46,6 @@ import type { Expense, ExpensePage } from '@/types/expense'
 import type { Meal } from '@/types/meal'
 import type { Weight, WeightPage } from '@/types/weight'
 
-const PAGE_SIZE = 10
 const MEAL_PAGE_SIZE = 100 // tope del backend (Query le=100), ver app/api/routes/meals.py
 const MEAL_BAR_WIDTH_PX = 80 // debe calzar con la clase w-20 de la barra
 
@@ -85,6 +86,7 @@ const paramPanels = computed(() => recordParamPanels[activeType.value.id] ?? [])
 const startDate = ref('')
 const endDate = ref('')
 const page = ref(1)
+const weightPageSize = usePageSize('records.weight')
 
 const weightPage = ref<WeightPage | null>(null)
 const loading = ref(false)
@@ -98,7 +100,7 @@ async function fetchWeights() {
       startDate: startDate.value || undefined,
       endDate: endDate.value || undefined,
       page: page.value,
-      pageSize: PAGE_SIZE,
+      pageSize: weightPageSize.value,
     })
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'Could not load weight records.'
@@ -185,6 +187,7 @@ const expenseFilters = ref<ExpenseFilterState>(defaultExpenseFilters())
 
 const expensePage = ref<ExpensePage | null>(null)
 const expensePageNum = ref(1)
+const expensePageSize = usePageSize('records.expense')
 const expensesLoading = ref(false)
 const expensesError = ref<string | null>(null)
 
@@ -195,7 +198,7 @@ async function fetchExpenses() {
     expensePage.value = await listExpenses({
       ...expenseFilterQuery(expenseFilters.value),
       page: expensePageNum.value,
-      pageSize: PAGE_SIZE,
+      pageSize: expensePageSize.value,
     })
   } catch (err) {
     expensesError.value = err instanceof ApiError ? err.message : 'Could not load expenses.'
@@ -213,6 +216,16 @@ function goToExpensePage(newPage: number) {
   expensePageNum.value = newPage
   fetchExpenses()
 }
+
+function setExpensePageSize(size: number) {
+  expensePageSize.value = size
+  goToExpensePage(1)
+}
+
+// Suma de los gastos de la pagina visible (no de todo el filtro).
+const expensePageTotal = computed(() =>
+  (expensePage.value?.items ?? []).reduce((sum, item) => sum + item.amount, 0),
+)
 
 // --- Edicion y borrado de gastos ---
 
@@ -279,6 +292,11 @@ function applyDateFilter() {
 function goToPage(newPage: number) {
   page.value = newPage
   fetchWeights()
+}
+
+function setWeightPageSize(size: number) {
+  weightPageSize.value = size
+  goToPage(1)
 }
 
 // --- Edicion y borrado ---
@@ -481,32 +499,14 @@ watch(activeType, loadIfNeeded, { immediate: true })
           </tbody>
         </table>
 
-        <div class="mt-4 flex items-center justify-between text-sm text-muted">
-          <span
-            >Page {{ weightPage.page }} of {{ weightPage.total_pages || 1 }} ({{
-              weightPage.total
-            }}
-            total)</span
-          >
-          <div class="flex gap-2">
-            <button
-              type="button"
-              class="rounded-md border border-subtle px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="page <= 1"
-              @click="goToPage(page - 1)"
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              class="rounded-md border border-subtle px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="page >= weightPage.total_pages"
-              @click="goToPage(page + 1)"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        <PaginationBar
+          :page="weightPage.page"
+          :total-pages="weightPage.total_pages"
+          :total="weightPage.total"
+          :page-size="weightPageSize"
+          @update:page="goToPage"
+          @update:page-size="setWeightPageSize"
+        />
       </template>
     </BaseCard>
 
@@ -747,34 +747,27 @@ watch(activeType, loadIfNeeded, { immediate: true })
               </td>
             </tr>
           </tbody>
+          <tfoot>
+            <tr class="border-t border-subtle" data-test="expense-page-total">
+              <td colspan="4" class="pt-2 text-right text-xs font-medium text-muted">
+                Page total ({{ expensePage.items.length }})
+              </td>
+              <td class="whitespace-nowrap pt-2 font-semibold text-foreground">
+                {{ formatCOP(expensePageTotal) }}
+              </td>
+              <td colspan="3" />
+            </tr>
+          </tfoot>
         </table>
 
-        <div class="mt-4 flex items-center justify-between text-sm text-muted">
-          <span
-            >Page {{ expensePage.page }} of {{ expensePage.total_pages || 1 }} ({{
-              expensePage.total
-            }}
-            total)</span
-          >
-          <div class="flex gap-2">
-            <button
-              type="button"
-              class="rounded-md border border-subtle px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="expensePageNum <= 1"
-              @click="goToExpensePage(expensePageNum - 1)"
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              class="rounded-md border border-subtle px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="expensePageNum >= expensePage.total_pages"
-              @click="goToExpensePage(expensePageNum + 1)"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        <PaginationBar
+          :page="expensePage.page"
+          :total-pages="expensePage.total_pages"
+          :total="expensePage.total"
+          :page-size="expensePageSize"
+          @update:page="goToExpensePage"
+          @update:page-size="setExpensePageSize"
+        />
       </template>
     </BaseCard>
 

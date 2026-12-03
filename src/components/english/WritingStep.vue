@@ -2,6 +2,7 @@
 import { Volume2 } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 
+import StepGuide from '@/components/english/StepGuide.vue'
 import WordDiff from '@/components/english/WordDiff.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import type { PracticeTexts } from '@/lib/englishPractice'
@@ -59,7 +60,7 @@ onBeforeUnmount(() => stop?.())
 <template>
   <div class="space-y-4">
     <template v-if="phase === 'dictation'">
-      <p class="text-sm text-muted">{{ texts.dictationInstruction }}</p>
+      <StepGuide phase="dictation" :practice="practice" :texts="texts" />
       <button
         v-if="speechAvailable()"
         type="button"
@@ -118,7 +119,7 @@ onBeforeUnmount(() => stop?.())
     </template>
 
     <template v-else>
-      <p class="text-sm text-muted">{{ texts.writingInstruction }}</p>
+      <StepGuide phase="writing" :practice="practice" :texts="texts" />
       <div class="rounded-lg bg-surface-hover px-4 py-3">
         <p class="text-base font-medium text-foreground" data-test="writing-prompt">
           {{ practice.writing_prompt }}

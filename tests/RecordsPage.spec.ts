@@ -1,6 +1,8 @@
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useExpenseOptions } from '@/composables/useExpenseOptions'
+
 import { mountAdminRoute } from './helpers/adminRouter'
 
 async function mountRecords(path = '/admin/records') {
@@ -138,7 +140,68 @@ describe('RecordsPage - routing por tipo', () => {
     expect(wrapper.text()).toContain('Note — coming soon')
     expect(wrapper.get('[data-test="nav"]').classes()).toContain('is-active')
   })
+
+  it('gastos: suma la pagina visible y permite elegir cuantos registros ver', async () => {
+    localStorage.clear()
+    // Las opciones de gasto son un cache de modulo: otro test pudo dejarlas
+    // cargadas con la respuesta de otra lista.
+    const options = useExpenseOptions()
+    options.categories.value = []
+    options.paymentMethods.value = []
+    options.tags.value = []
+    options.invalidate()
+    const urls: string[] = []
+    global.fetch = vi.fn((url: string) => {
+      urls.push(String(url))
+      const body = String(url).includes('/expenses/options')
+        ? { categories: [], payment_methods: [], tags: [] }
+        : {
+            items: [expense(1, 12000), expense(2, 3500)],
+            total: 2,
+            page: 1,
+            page_size: 10,
+            total_pages: 1,
+          }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) })
+    }) as unknown as typeof fetch
+
+    const wrapper = await mountRecords('/admin/records/expense')
+
+    expect(wrapper.get('[data-test="expense-page-total"]').text()).toContain('$ 15.500')
+    expect(urls.find((u) => u.startsWith('/api/v1/expenses/?'))).toContain('page_size=10')
+
+    await wrapper.get('[data-test="page-size"]').setValue('50')
+    await flushPromises()
+
+    const last = urls.filter((u) => u.startsWith('/api/v1/expenses/?')).at(-1)!
+    expect(last).toContain('page_size=50')
+    expect(last).toContain('page=1')
+    expect(localStorage.getItem('ulm.pageSize.records.expense')).toBe('50')
+  })
 })
+
+function expense(id: number, amount: number) {
+  const catalog = {
+    id: 1,
+    name: 'Food',
+    icon_key: 'utensils',
+    color_key: 'lime',
+    status: 'ENABLED',
+  }
+  return {
+    id,
+    user_id: 1,
+    name: `GASTO ${id}`,
+    amount,
+    recorded_on: '2026-09-10',
+    note: null,
+    category: catalog,
+    payment_method: { ...catalog, name: 'Cash' },
+    tags: [],
+    created_at: '2026-09-10T00:00:00Z',
+    updated_at: null,
+  }
+}
 
 /** Una pagina con un unico registro, suficiente para las acciones de fila. */
 function pageConUnRegistro() {

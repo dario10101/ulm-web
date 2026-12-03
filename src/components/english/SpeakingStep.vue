@@ -2,6 +2,7 @@
 import { Mic, Square } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 
+import StepGuide from '@/components/english/StepGuide.vue'
 import WordDiff from '@/components/english/WordDiff.vue'
 import AiCostMark from '@/components/ui/AiCostMark.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -147,7 +148,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="space-y-5">
     <template v-if="phase === 'reading'">
-      <p class="text-sm text-muted">{{ texts.speakingReadInstruction }}</p>
+      <StepGuide phase="speakingRead" :practice="practice" :texts="texts" />
       <p
         class="rounded-lg bg-surface-hover px-4 py-3 text-base leading-relaxed text-foreground"
         lang="en"
@@ -157,7 +158,7 @@ onBeforeUnmount(() => {
       </p>
     </template>
     <template v-else>
-      <p class="text-sm text-muted">{{ texts.speakingFreeInstruction }}</p>
+      <StepGuide phase="speakingFree" :practice="practice" :texts="texts" />
       <p
         class="rounded-lg bg-surface-hover px-4 py-3 text-base font-medium text-foreground"
         lang="en"

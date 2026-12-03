@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { usePractice } from '@/composables/usePractice'
-import { checkAnswer, letterSlots, practiceTexts } from '@/lib/englishPractice'
+import { checkAnswer, letterSlots, practiceTexts, stepGuide } from '@/lib/englishPractice'
 import {
   checkDictation,
   dismissLevelSuggestion,
@@ -15,6 +15,7 @@ import {
 import type { EnglishPractice, EnglishSettings } from '@/types/english'
 
 import ListeningStep from '../src/components/english/ListeningStep.vue'
+import StepGuide from '../src/components/english/StepGuide.vue'
 import VocabularyStep from '../src/components/english/VocabularyStep.vue'
 import WritingStep from '../src/components/english/WritingStep.vue'
 import EnglishPage from '../src/views/admin/EnglishPage.vue'
@@ -116,6 +117,35 @@ describe('englishPractice lib', () => {
     expect(checkAnswer('Apple', 'apple', [])).toBe('correct')
     expect(checkAnswer('couch', 'sofas', ['couch'])).toBe('synonym')
     expect(checkAnswer('aplle', 'apple', [])).toBe('wrong')
+  })
+
+  it('step guides use the level values and mark the part of two-phase steps', () => {
+    const config = { writing_min_chars: 120, free_speaking_seconds: 45 }
+    const writing = stepGuide('writing', 'en', config)
+    expect(writing.part).toBe('Part 2 of 2 · Your answer')
+    expect(writing.action).toBe(practiceTexts('en').writingInstruction)
+    expect(writing.how.join(' ')).toContain('120 characters')
+    expect(stepGuide('speakingFree', 'es', config).how[0]).toContain('45 segundos')
+    expect(stepGuide('vocabulary', 'es', config).part).toBeUndefined()
+  })
+})
+
+describe('StepGuide', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('shows the action always and remembers when the details are collapsed', async () => {
+    const texts = practiceTexts('es')
+    const wrapper = mount(StepGuide, { props: { phase: 'listening', practice: PRACTICE, texts } })
+    expect(wrapper.text()).toContain(texts.listeningInstruction)
+    expect(wrapper.find('[data-test="step-guide-body"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="step-guide-toggle"]').trigger('click')
+    expect(wrapper.find('[data-test="step-guide-body"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain(texts.listeningInstruction)
+
+    const again = mount(StepGuide, { props: { phase: 'dictation', practice: PRACTICE, texts } })
+    expect(again.find('[data-test="step-guide-body"]').exists()).toBe(false)
+    expect(again.text()).toContain('Parte 1 de 2 · Dictado')
   })
 })
 

@@ -7,7 +7,7 @@ import { expenseDateRange, patchExpenseFilters, type DateFilterFields } from '@/
 import type { IncomeSummaryParams } from '@/services/incomesApi'
 import type { IncomeGroupBy, IncomeKind } from '@/types/income'
 
-export type IncomeAnalysisView = 'source' | 'subcategory' | 'tags' | 'year' | 'month'
+export type IncomeAnalysisView = 'source' | 'subcategory' | 'tags' | 'year' | 'month' | 'day'
 export type IncomeKindFilter = 'all' | IncomeKind
 
 export const VIEW_GROUP_BY: Record<IncomeAnalysisView, IncomeGroupBy> = {
@@ -16,6 +16,7 @@ export const VIEW_GROUP_BY: Record<IncomeAnalysisView, IncomeGroupBy> = {
   tags: 'tag',
   year: 'year',
   month: 'month',
+  day: 'day',
 }
 
 export interface IncomeAnalysisFilters extends DateFilterFields {
@@ -68,6 +69,8 @@ export function patchIncomeAnalysisFilters(
  * Ajusta los filtros al entrar a una vista:
  * - month: un unico año (el elegido, o el actual), sin mes/dia ni rango: el
  *   grafico son los 12 meses de ese año.
+ * - day: un año y mes (los elegidos, o los actuales), sin dia ni rango: el
+ *   grafico son los dias de ese mes.
  * - year: compara años, asi que se quita el año (si lo habia) para ver todos.
  * - subcategory: exige una unica fuente; si no la hay, se toma la primera
  *   de la seleccion o `fallbackSourceId`.
@@ -83,6 +86,15 @@ export function filtersForView(
       dateMode: 'ymd',
       year: state.dateMode === 'ymd' && state.year ? state.year : today.getFullYear(),
       month: null,
+      day: null,
+    })
+  }
+  if (view === 'day') {
+    const keep = state.dateMode === 'ymd' && state.year
+    return patchIncomeAnalysisFilters(state, {
+      dateMode: 'ymd',
+      year: keep ? state.year : today.getFullYear(),
+      month: keep && state.month ? state.month : today.getMonth() + 1,
       day: null,
     })
   }
@@ -106,7 +118,7 @@ export function incomeAnalysisQuery(
   view: IncomeAnalysisView,
 ): IncomeSummaryParams {
   const range = expenseDateRange(state)
-  const timeSeries = view === 'year' || view === 'month'
+  const timeSeries = view === 'year' || view === 'month' || view === 'day'
   return {
     stackBy: timeSeries ? stackDimension(state) : undefined,
     kind: state.kind === 'all' ? undefined : state.kind,

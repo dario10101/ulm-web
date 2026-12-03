@@ -37,12 +37,14 @@ export const financeAnalysisTypes: FinanceAnalysisType[] = [
     component: defineAsyncComponent(
       () => import('@/components/analytics/finance/IncomeAnalysis.vue'),
     ),
+    // La primera es la de entrada por defecto: el grafico mensual.
     views: [
+      { id: 'month', label: 'By month' },
+      { id: 'year', label: 'By year' },
+      { id: 'day', label: 'By day' },
       { id: 'source', label: 'By source' },
       { id: 'subcategory', label: 'By subcategory' },
       { id: 'tags', label: 'By tags' },
-      { id: 'year', label: 'By year' },
-      { id: 'month', label: 'By month' },
     ],
     draft: false,
   },
@@ -60,6 +62,7 @@ export const financeAnalysisTypes: FinanceAnalysisType[] = [
       { id: 'payment-methods', label: 'By payment method' },
       { id: 'month', label: 'By month' },
       { id: 'year', label: 'By year' },
+      { id: 'day', label: 'By day' },
     ],
     draft: false,
   },
@@ -75,6 +78,7 @@ export const financeAnalysisTypes: FinanceAnalysisType[] = [
     views: [
       { id: 'month', label: 'By month' },
       { id: 'year', label: 'By year' },
+      { id: 'day', label: 'By day' },
       { id: 'tags', label: 'By tags' },
     ],
     draft: false,

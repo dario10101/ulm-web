@@ -11,9 +11,12 @@ import { daysInMonth, patchExpenseFilters, type DateFilterFields } from '@/lib/e
 // `withDay` en false oculta el dia: los intereses son registros mensuales.
 // `singleYear`: solo un selector de año obligatorio (sin mes/dia ni rango),
 // para vistas que muestran los meses de un año.
-withDefaults(defineProps<{ withDay?: boolean; singleYear?: boolean }>(), {
+// `singleMonth`: año y mes obligatorios (sin dia ni rango), para vistas que
+// muestran los dias de un mes.
+withDefaults(defineProps<{ withDay?: boolean; singleYear?: boolean; singleMonth?: boolean }>(), {
   withDay: true,
   singleYear: false,
+  singleMonth: false,
 })
 
 const model = defineModel<T>({ required: true })
@@ -50,13 +53,20 @@ const CONTROL =
 
 <template>
   <span class="text-[11px] font-medium uppercase tracking-wide text-muted">
-    {{ singleYear ? 'Year' : 'Date' }}
+    {{ singleYear ? 'Year' : singleMonth ? 'Month' : 'Date' }}
   </span>
-  <select v-if="singleYear" v-model="year" aria-label="Year" :class="CONTROL">
-    <option v-for="option in YEAR_OPTIONS" :key="option" :value="option">
-      {{ option }}
-    </option>
-  </select>
+  <template v-if="singleYear || singleMonth">
+    <select v-model="year" aria-label="Year" :class="CONTROL">
+      <option v-for="option in YEAR_OPTIONS" :key="option" :value="option">
+        {{ option }}
+      </option>
+    </select>
+    <select v-if="singleMonth" v-model="month" aria-label="Month" :class="CONTROL">
+      <option v-for="(name, index) in MONTH_SHORT_EN" :key="name" :value="index + 1">
+        {{ name }}
+      </option>
+    </select>
+  </template>
   <div v-else class="flex h-8 overflow-hidden rounded-lg border border-subtle text-xs">
     <button
       type="button"
@@ -88,7 +98,7 @@ const CONTROL =
     </button>
   </div>
 
-  <template v-if="singleYear" />
+  <template v-if="singleYear || singleMonth" />
   <template v-else-if="model.dateMode === 'ymd'">
     <select v-model="year" aria-label="Year" :class="CONTROL">
       <option :value="null">Any year</option>
