@@ -10,22 +10,27 @@ import { ApiError } from '@/lib/http'
 import { summarizeWeights } from '@/services/weightsApi'
 import type { WeightSummary, WeightSummaryGroupBy } from '@/types/weight'
 
-type WeightView = 'year' | 'month' | 'all'
+// year: un punto por año (todo el historial, sin filtro); month: los 12 meses
+// del año filtrado; day: los dias del año+mes filtrados.
+type WeightView = 'year' | 'month' | 'day'
 
 const VIEWS: { id: WeightView; label: string }[] = [
   { id: 'year', label: 'Yearly' },
   { id: 'month', label: 'Monthly' },
-  { id: 'all', label: 'All' },
+  { id: 'day', label: 'Daily' },
 ]
 
 // Una sola serie: primer color de la paleta categorica (igual que checklists).
 const SERIES_COLOR = '#3987e5'
 
+// Escala vertical fija (kg). Pendiente: hacerla configurable por usuario.
+const Y_DOMAIN: [number, number] = [60, 80]
+
 const route = useRoute()
 const router = useRouter()
 
-// El rango vive en la URL (/admin/analytics/weight/month), igual patron que
-// finance; sin rango o con uno invalido se corrige a "year".
+// El rango vive en la URL (/admin/analytics/weight/day), igual patron que
+// finance; sin rango o con uno invalido (p. ej. el antiguo "all") se corrige a "year".
 const view = computed<WeightView>(
   () => VIEWS.find((option) => option.id === route.params.view)?.id ?? 'year',
 )
@@ -57,17 +62,18 @@ function daysInMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate()
 }
 
+// La vista coincide con la granularidad del agrupado.
 const GROUP_BY: Record<WeightView, WeightSummaryGroupBy> = {
-  year: 'month',
-  month: 'day',
-  all: 'year',
+  year: 'year',
+  month: 'month',
+  day: 'day',
 }
 
-// "All" no acota fechas: un promedio por año de todo el historial.
+// "Yearly" no acota fechas: un promedio por año de todo el historial.
 const range = computed(() => {
-  if (view.value === 'all') return {}
+  if (view.value === 'year') return {}
   const year = selectedYear.value
-  if (view.value === 'year') return { startDate: `${year}-01-01`, endDate: `${year}-12-31` }
+  if (view.value === 'month') return { startDate: `${year}-01-01`, endDate: `${year}-12-31` }
   const month = pad(selectedMonth.value)
   const lastDay = daysInMonth(year, selectedMonth.value)
   return { startDate: `${year}-${month}-01`, endDate: `${year}-${month}-${pad(lastDay)}` }
@@ -116,7 +122,7 @@ const chart = computed(() => {
   const byKey = new Map(buckets.map((b) => [b.key, b]))
   const year = selectedYear.value
 
-  if (view.value === 'all') {
+  if (view.value === 'year') {
     if (!buckets.length) return finish([])
     const first = Number(buckets[0].key)
     const last = Number(buckets[buckets.length - 1].key)
@@ -132,7 +138,7 @@ const chart = computed(() => {
     return finish(points)
   }
 
-  if (view.value === 'year') {
+  if (view.value === 'month') {
     const points = MONTH_SHORT_EN.map((label, i) => {
       const bucket = byKey.get(`${year}-${pad(i + 1)}`)
       return {
@@ -180,15 +186,15 @@ function formatKg(value: number): string {
 }
 
 const periodLabel = computed(() => {
-  if (view.value === 'all') return 'All time'
-  if (view.value === 'year') return String(selectedYear.value)
+  if (view.value === 'year') return 'All time'
+  if (view.value === 'month') return String(selectedYear.value)
   return `${MONTH_NAMES_EN[selectedMonth.value - 1]} ${selectedYear.value}`
 })
 
 const CHART_TITLES: Record<WeightView, string> = {
-  year: 'Average weight per month',
-  month: 'Average weight per day',
-  all: 'Average weight per year',
+  year: 'Average weight per year',
+  month: 'Average weight per month',
+  day: 'Average weight per day',
 }
 const chartTitle = computed(() => CHART_TITLES[view.value])
 
@@ -209,7 +215,7 @@ const CONTROL = 'h-8 rounded-lg border border-subtle bg-surface px-2 text-xs tex
           Analytics
         </RouterLink>
         <h1 class="text-xl font-semibold text-foreground">Weight trend</h1>
-        <p class="text-sm text-muted">Average weight per day, per month or across all years.</p>
+        <p class="text-sm text-muted">Average weight per year, per month or per day.</p>
       </div>
 
       <label class="text-sm">
@@ -223,15 +229,15 @@ const CONTROL = 'h-8 rounded-lg border border-subtle bg-surface px-2 text-xs tex
     </div>
 
     <!-- Filtros debajo del encabezado, igual ubicacion que expenses/income.
-         "All" no tiene filtros: siempre es todo el historial. -->
-    <div v-if="view !== 'all'" class="rounded-xl border border-subtle bg-surface/40 p-2">
+         "Yearly" no tiene filtros: siempre es todo el historial. -->
+    <div v-if="view !== 'year'" class="rounded-xl border border-subtle bg-surface/40 p-2">
       <div class="flex flex-wrap items-center gap-2">
         <span class="text-[11px] font-medium uppercase tracking-wide text-muted">Date</span>
         <select v-model.number="selectedYear" aria-label="Year" :class="CONTROL">
           <option v-for="year in yearOptions" :key="year" :value="year">{{ year }}</option>
         </select>
         <select
-          v-if="view === 'month'"
+          v-if="view === 'day'"
           v-model.number="selectedMonth"
           aria-label="Month"
           :class="CONTROL"
@@ -258,7 +264,8 @@ const CONTROL = 'h-8 rounded-lg border border-subtle bg-surface px-2 text-xs tex
           :series="chart.series"
           :format="formatKg"
           show-markers
-          :x-label-every="view === 'month' ? 2 : 1"
+          :y-domain="Y_DOMAIN"
+          :x-label-every="view === 'day' ? 2 : 1"
           :y-axis-label="chartTitle"
         />
       </template>

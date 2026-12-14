@@ -31,6 +31,9 @@ const props = withDefaults(
     showMarkers?: boolean
     // Muestra la etiqueta del eje X cada N puntos (evita que se pisen).
     xLabelEvery?: number
+    // Escala Y fija [min, max] en vez de 0..auto; los valores fuera del rango
+    // se recortan al borde del grafico.
+    yDomain?: [number, number]
   }>(),
   {
     yAxisLabel: undefined,
@@ -38,6 +41,7 @@ const props = withDefaults(
     format: (value: number) => String(value),
     showMarkers: false,
     xLabelEvery: 1,
+    yDomain: undefined,
   },
 )
 
@@ -82,12 +86,17 @@ function niceStep(roughStep: number): number {
   return niceFraction * 10 ** exponent
 }
 
-const yStep = computed(() => niceStep(maxValue.value / 4 || 1))
-const yMax = computed(() => Math.ceil(maxValue.value / yStep.value) * yStep.value)
+const yMin = computed(() => props.yDomain?.[0] ?? 0)
+const yStep = computed(() =>
+  niceStep((props.yDomain ? props.yDomain[1] - props.yDomain[0] : maxValue.value) / 4 || 1),
+)
+const yMax = computed(
+  () => props.yDomain?.[1] ?? Math.ceil(maxValue.value / yStep.value) * yStep.value,
+)
 const yTicks = computed(() => {
   const ticks: number[] = []
   // toFixed: con pasos decimales (0.5, 0.2) la suma acumula error binario.
-  for (let v = 0; v <= yMax.value + 1e-9; v += yStep.value) {
+  for (let v = yMin.value; v <= yMax.value + 1e-9; v += yStep.value) {
     ticks.push(Number(v.toFixed(6)))
   }
   return ticks
@@ -99,7 +108,8 @@ function xFor(index: number): number {
 }
 
 function yFor(value: number): number {
-  return PADDING.top + innerH - (value / yMax.value) * innerH
+  const ratio = (value - yMin.value) / (yMax.value - yMin.value)
+  return PADDING.top + innerH - Math.min(1, Math.max(0, ratio)) * innerH
 }
 
 function definedPoints(series: LineChartSeries): { index: number; value: number }[] {

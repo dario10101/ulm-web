@@ -98,7 +98,7 @@ export const adminRoutes: RouteRecordRaw[] = [
     meta: { permission: 'finances' },
   },
   {
-    // Rango (anual/mensual) en la URL: /admin/analytics/weight/month.
+    // Rango (anual/mensual/diario) en la URL: /admin/analytics/weight/day.
     path: 'analytics/weight/:view?',
     name: 'admin-analytics-weight',
     component: () => import('@/views/admin/analytics/WeightTrendPage.vue'),
