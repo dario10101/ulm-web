@@ -9,10 +9,11 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import { useExpenseOptions } from '@/composables/useExpenseOptions'
 import { financeColorClasses, financeIcon } from '@/config/financeVisuals'
-import { formatAmountInput, parseAmountInput } from '@/lib/currency'
+import { formatAmountInput, parseAmountInput, toAmountInput } from '@/lib/currency'
 import { todayIsoDate } from '@/lib/date'
 import { ApiError } from '@/lib/http'
-import { createExpense } from '@/services/expensesApi'
+import { createExpense, getLastExpenseByName } from '@/services/expensesApi'
+import type { Expense } from '@/types/expense'
 
 // Formulario de gasto: end-to-end real contra la API (ver expensesApi).
 // Categoria y metodo de pago no tienen valor por defecto: el usuario tiene
@@ -43,6 +44,47 @@ function onExpenseAmountInput(event: Event) {
   // Si el formato no cambia el valor (ej. un tercer decimal), Vue no
   // re-renderiza y quedaria visible el caracter que se acaba de descartar.
   input.value = expenseValue.value
+}
+
+// Al elegir un nombre sugerido se prellenan monto, metodo de pago, categoria
+// y tags con los del ultimo gasto de ese nombre. Reglas:
+// - Solo campos vacios: no se pisa lo que el usuario ya eligio, tampoco si lo
+//   elige mientras llega la respuesta (se revisa al aplicar, no al pedir).
+// - Solo opciones activas: el ultimo gasto puede usar un catalogo archivado
+//   que ya no aparece en el formulario; ese campo queda vacio.
+// - Si cambio el nombre o se eligio otro despues, la respuesta se descarta.
+// Es un extra: si la API falla, el formulario sigue igual, sin error.
+let prefillSeq = 0
+
+async function prefillFromLastExpense(name: string) {
+  const seq = ++prefillSeq
+  let last: Expense | null
+  try {
+    ;[last] = await Promise.all([getLastExpenseByName(name), ensureExpenseOptionsLoaded()])
+  } catch {
+    return
+  }
+  if (!last || seq !== prefillSeq || expenseName.value !== name) return
+
+  if (!expenseValue.value) expenseValue.value = toAmountInput(last.amount)
+  const methodId = last.payment_method.id
+  if (
+    expensePaymentMethodId.value === null &&
+    expensePaymentMethods.value.some((m) => m.id === methodId)
+  ) {
+    expensePaymentMethodId.value = methodId
+  }
+  const categoryId = last.category.id
+  if (
+    expenseCategoryId.value === null &&
+    expenseCategories.value.some((c) => c.id === categoryId)
+  ) {
+    expenseCategoryId.value = categoryId
+  }
+  if (!expenseTagIds.value.length) {
+    const activeTagIds = new Set(expenseTagChoices.value.map((t) => t.id))
+    expenseTagIds.value = last.tags.map((t) => t.id).filter((id) => activeTagIds.has(id))
+  }
 }
 
 function openExpenseNote() {
@@ -127,6 +169,7 @@ onDeactivated(() => {
             placeholder="e.g. WEEKLY GROCERIES"
             required
             input-class="w-44 rounded-lg border border-subtle bg-surface px-2 py-1.5 text-sm"
+            @select="prefillFromLastExpense"
           />
         </label>
 

@@ -58,6 +58,14 @@ export function suggestExpenseNames(prefix: string, limit = 8): Promise<string[]
   return getJson<string[]>(`/expenses/names?${query.toString()}`)
 }
 
+/** Ultimo gasto con ese nombre exacto (sin distinguir mayusculas), o null.
+ * Reusa el listado: el filtro `name` es exacto y ordena del mas reciente al
+ * mas viejo, asi que basta con la primera fila. */
+export async function getLastExpenseByName(name: string): Promise<Expense | null> {
+  const page = await listExpenses({ name, pageSize: 1 })
+  return page.items[0] ?? null
+}
+
 /** Mismos filtros que el listado, agregados por `groupBy` (para graficos). */
 export function summarizeExpenses(
   groupBy: ExpenseGroupBy,

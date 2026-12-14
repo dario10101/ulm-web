@@ -20,7 +20,9 @@ const props = withDefaults(
 
 // commit: el usuario confirmo un valor (Enter, eligio una sugerencia o salio
 // del campo). Lo usa el filtro para no pedir a la API en cada tecla.
-const emit = defineEmits<{ commit: [value: string] }>()
+// select: el usuario eligio una sugerencia (no lo escribio a mano). Lo usa el
+// alta para prellenar el resto del formulario con el ultimo gasto de ese nombre.
+const emit = defineEmits<{ commit: [value: string]; select: [value: string] }>()
 
 const DEBOUNCE_MS = 250
 
@@ -70,6 +72,7 @@ function pick(value: string) {
   open.value = false
   suggestions.value = []
   emit('commit', value)
+  emit('select', value)
 }
 
 function onKeydown(event: KeyboardEvent) {
