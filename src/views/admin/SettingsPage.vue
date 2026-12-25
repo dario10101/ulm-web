@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import SecurityPanel from '@/components/account/SecurityPanel.vue'
 import UsernameCard from '@/components/account/UsernameCard.vue'
 import AccessPanel from '@/components/params/AccessPanel.vue'
 import AppearancePanel from '@/components/params/AppearancePanel.vue'
@@ -163,6 +164,8 @@ const toggles = [
         </template>
 
         <AppearancePanel v-else-if="active.id === 'appearance'" />
+
+        <SecurityPanel v-else-if="active.id === 'security'" />
 
         <EnglishLevelPanel v-else-if="active.id === 'english'" />
 

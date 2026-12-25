@@ -8,6 +8,7 @@ import {
   ListTree,
   Palette,
   Shapes,
+  ShieldCheck,
   Tags,
   UserRound,
   Users,
@@ -35,6 +36,8 @@ export interface SettingsSection {
 export const settingsSections: SettingsSection[] = [
   { id: 'general', label: 'General', icon: UserRound, group: 'Account', adminOnly: false },
   { id: 'appearance', label: 'Appearance', icon: Palette, group: 'Account', adminOnly: false },
+  // Passkeys y tokens personales (PLAN-MCP.md, fase 1).
+  { id: 'security', label: 'Security', icon: ShieldCheck, group: 'Account', adminOnly: false },
   {
     id: 'english',
     label: 'English',
