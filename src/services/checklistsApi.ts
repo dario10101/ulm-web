@@ -3,12 +3,12 @@ import type {
   Category,
   CategoryWrite,
   MonthlyAnalyticsRead,
+  SectionOrderPayload,
   Task,
   TaskCreatePayload,
   TaskStatus,
   TaskUpdatePayload,
   TemplateTask,
-  TemplateTaskDayUpdate,
   TemplateTaskPayload,
   Week,
   WeeklyAnalyticsRead,
@@ -34,20 +34,23 @@ export function listTemplateTasks(): Promise<TemplateTask[]> {
   return getJson<TemplateTask[]>('/checklists/template/tasks')
 }
 
-export function createTemplateTask(payload: TemplateTaskPayload): Promise<TemplateTask> {
-  return postJson<TemplateTask>('/checklists/template/tasks', payload)
+export function createTemplateTask(payload: TemplateTaskPayload): Promise<TemplateTask[]> {
+  return postJson<TemplateTask[]>('/checklists/template/tasks', payload)
 }
 
-export function updateTemplateTaskForDay(
+export function updateTemplateTask(
   taskId: number,
-  day: number,
-  payload: TemplateTaskDayUpdate,
+  payload: TaskUpdatePayload,
 ): Promise<TemplateTask> {
-  return putJson<TemplateTask>(`/checklists/template/tasks/${taskId}?day=${day}`, payload)
+  return putJson<TemplateTask>(`/checklists/template/tasks/${taskId}`, payload)
 }
 
-export function deleteTemplateTaskForDay(taskId: number, day: number): Promise<void> {
-  return deleteJson<void>(`/checklists/template/tasks/${taskId}?day=${day}`)
+export function reorderTemplateSection(payload: SectionOrderPayload): Promise<TemplateTask[]> {
+  return putJson<TemplateTask[]>('/checklists/template/order', payload)
+}
+
+export function deleteTemplateTask(taskId: number): Promise<void> {
+  return deleteJson<void>(`/checklists/template/tasks/${taskId}`)
 }
 
 export function getCurrentWeek(): Promise<Week | null> {
@@ -74,6 +77,10 @@ export function listWeekTasks(weekId: number): Promise<Task[]> {
 
 export function createWeekTask(weekId: number, payload: TaskCreatePayload): Promise<Task> {
   return postJson<Task>(`/checklists/weeks/${weekId}/tasks`, payload)
+}
+
+export function reorderWeekSection(weekId: number, payload: SectionOrderPayload): Promise<Task[]> {
+  return putJson<Task[]>(`/checklists/weeks/${weekId}/order`, payload)
 }
 
 export function updateTaskStatus(taskId: number, status: TaskStatus): Promise<Task> {

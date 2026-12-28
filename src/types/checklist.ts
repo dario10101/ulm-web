@@ -20,7 +20,8 @@ export interface TemplateTask {
   importance: Importance
   points: number
   category_id: number
-  days: number[]
+  day_of_week: number
+  position: number
   detail: string | null
 }
 
@@ -32,11 +33,12 @@ export interface TemplateTaskPayload {
   detail?: string | null
 }
 
-export interface TemplateTaskDayUpdate {
-  name: string
-  importance: Importance
+/** Orden de una seccion (dia + categoria + importancia) tras arrastrar una tarea. */
+export interface SectionOrderPayload {
+  day_of_week: number
   category_id: number
-  detail?: string | null
+  importance: Importance
+  task_ids: number[]
 }
 
 export type TaskStatus = 'PENDING' | 'COMPLETE' | 'FAILED'
@@ -67,6 +69,7 @@ export interface Task {
   points: number
   category_id: number
   day_of_week: number
+  position: number
   status: TaskStatus
   last_modified_date: string
   detail: string | null
@@ -80,11 +83,14 @@ export interface TaskCreatePayload {
   detail?: string | null
 }
 
+/** Edicion de una tarea, de template o de semana. */
 export interface TaskUpdatePayload {
   name: string
   importance: Importance
   category_id: number
   detail?: string | null
+  /** Todos los dias en los que debe quedar; ausente = no tocar los demas. */
+  days?: number[]
 }
 
 // --- Analytics (tendencias de semanas cerradas) ---

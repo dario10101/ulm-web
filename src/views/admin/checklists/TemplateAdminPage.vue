@@ -1,16 +1,27 @@
 <script setup lang="ts">
-import { ArrowLeft, Pencil, Plus, Trash2 } from '@lucide/vue'
+import { ArrowLeft, GripVertical, Pencil, Plus, Trash2 } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 
+import TaskDaysPicker from '@/components/checklists/TaskDaysPicker.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { ApiError } from '@/lib/http'
+import { vSortableTasks } from '@/lib/sortableTasks'
+import {
+  daysOf,
+  dropTask,
+  mergeTasks,
+  sameDays,
+  sectionTasks,
+  type TaskDrop,
+} from '@/lib/taskBoard'
 import {
   createTemplateTask,
-  deleteTemplateTaskForDay,
+  deleteTemplateTask,
   listCategories,
   listTemplateTasks,
-  updateTemplateTaskForDay,
+  reorderTemplateSection,
+  updateTemplateTask,
 } from '@/services/checklistsApi'
 import type { Category, Importance, TemplateTask } from '@/types/checklist'
 
@@ -36,13 +47,11 @@ const error = ref<string | null>(null)
 const activeDayLabel = computed(() => DAYS.find((d) => d.value === activeDay.value)?.label ?? '')
 
 const tasksForActiveDay = computed(() =>
-  tasks.value.filter((t) => t.days.includes(activeDay.value)),
+  tasks.value.filter((t) => t.day_of_week === activeDay.value),
 )
 
 function tasksFor(categoryId: number, importance: Importance): TemplateTask[] {
-  return tasksForActiveDay.value.filter(
-    (t) => t.category_id === categoryId && t.importance === importance,
-  )
+  return sectionTasks(tasks.value, activeDay.value, categoryId, importance)
 }
 
 function totalFor(categoryId: number): number {
@@ -72,6 +81,34 @@ async function reloadTasks() {
   tasks.value = await listTemplateTasks()
 }
 
+// --- Arrastrar tareas (orden, importancia y categoria, dentro del dia) ---
+
+const reordering = ref(false)
+
+async function handleDrop(drop: TaskDrop) {
+  const result = dropTask(tasks.value, drop)
+  if (!result) return
+
+  // Se ve al soltar; la respuesta trae los puntos ya recalculados.
+  tasks.value = result.tasks
+  reordering.value = true
+  error.value = null
+  try {
+    const section = await reorderTemplateSection({
+      day_of_week: activeDay.value,
+      category_id: drop.categoryId,
+      importance: drop.importance,
+      task_ids: result.order,
+    })
+    tasks.value = mergeTasks(tasks.value, section)
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : 'Could not move the task.'
+    await reloadTasks().catch(() => undefined)
+  } finally {
+    reordering.value = false
+  }
+}
+
 // --- Formulario de alta/edicion (modal simple) ---
 
 interface TaskFormState {
@@ -81,6 +118,8 @@ interface TaskFormState {
   importance: Importance
   categoryId: number | null
   days: number[]
+  /** Dias en los que existia al abrir el formulario (solo edicion). */
+  originalDays: number[]
   detail: string
 }
 
@@ -94,6 +133,7 @@ const form = ref<TaskFormState>({
   importance: 'STANDARD',
   categoryId: null,
   days: [],
+  originalDays: [],
   detail: '',
 })
 
@@ -105,6 +145,7 @@ function openCreateForm(categoryId: number, importance: Importance) {
     importance,
     categoryId,
     days: [activeDay.value],
+    originalDays: [],
     detail: '',
   }
   formError.value = null
@@ -112,13 +153,15 @@ function openCreateForm(categoryId: number, importance: Importance) {
 }
 
 function openEditForm(task: TemplateTask) {
+  const days = daysOf(tasks.value, task.name)
   form.value = {
     mode: 'edit',
     taskId: task.id,
     name: task.name,
     importance: task.importance,
     categoryId: task.category_id,
-    days: [],
+    days,
+    originalDays: days,
     detail: task.detail ?? '',
   }
   formError.value = null
@@ -129,19 +172,13 @@ function closeForm() {
   formOpen.value = false
 }
 
-function toggleFormDay(day: number) {
-  const index = form.value.days.indexOf(day)
-  if (index === -1) form.value.days.push(day)
-  else form.value.days.splice(index, 1)
-}
-
 async function submitForm() {
   const name = form.value.name.trim()
   if (!name || !form.value.categoryId) {
     formError.value = 'Name and category are required.'
     return
   }
-  if (form.value.mode === 'create' && form.value.days.length === 0) {
+  if (form.value.days.length === 0) {
     formError.value = 'Select at least one day.'
     return
   }
@@ -159,11 +196,13 @@ async function submitForm() {
         detail,
       })
     } else if (form.value.taskId !== null) {
-      await updateTemplateTaskForDay(form.value.taskId, activeDay.value, {
+      const daysChanged = !sameDays(form.value.days, form.value.originalDays)
+      await updateTemplateTask(form.value.taskId, {
         name,
         importance: form.value.importance,
         category_id: form.value.categoryId,
         detail,
+        ...(daysChanged ? { days: form.value.days } : {}),
       })
     }
     await reloadTasks()
@@ -176,12 +215,13 @@ async function submitForm() {
 }
 
 async function removeTask(task: TemplateTask) {
-  const scope = task.days.length > 1 ? ` (only for ${activeDayLabel.value})` : ''
+  const scope =
+    daysOf(tasks.value, task.name).length > 1 ? ` (only for ${activeDayLabel.value})` : ''
   if (!window.confirm(`Remove "${task.name}"${scope}?`)) return
 
   error.value = null
   try {
-    await deleteTemplateTaskForDay(task.id, activeDay.value)
+    await deleteTemplateTask(task.id)
     await reloadTasks()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'Could not delete the task.'
@@ -203,7 +243,8 @@ onMounted(load)
       </RouterLink>
       <h1 class="text-xl font-semibold text-foreground">Manage template</h1>
       <p class="text-sm text-muted">
-        Fixed weekly tasks per day and category, so you don't have to re-enter them every week.
+        Fixed weekly tasks per day and category, so you don't have to re-enter them every week. Drag
+        a task to change its order, priority or category for that day.
       </p>
     </div>
 
@@ -253,19 +294,37 @@ onMounted(load)
             <p class="mb-1.5 text-xs font-semibold uppercase tracking-wide text-accent-text">
               {{ importance === 'HIGH' ? 'High priority (2 pts)' : 'Standard (1 pt)' }}
             </p>
-            <ul class="space-y-1">
+            <ul
+              v-sortable-tasks="{
+                categoryId: category.id,
+                importance,
+                disabled: reordering,
+                onDrop: handleDrop,
+              }"
+              class="min-h-7 space-y-1"
+            >
               <li
                 v-for="task in tasksFor(category.id, importance)"
                 :key="task.id"
-                class="flex items-center justify-between gap-1 rounded-md px-1.5 py-1 text-sm hover:bg-surface-hover"
+                :data-task-id="task.id"
+                class="flex items-center gap-1 rounded-md px-1.5 py-1 text-sm hover:bg-surface-hover"
               >
+                <span
+                  data-drag-handle
+                  class="shrink-0 cursor-grab touch-none text-muted hover:text-foreground active:cursor-grabbing"
+                  title="Drag to reorder or move"
+                >
+                  <GripVertical class="h-3.5 w-3.5" />
+                </span>
                 <span
                   v-if="task.detail"
                   class="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-text"
                   title="Has details"
                 />
-                <span class="truncate text-foreground" :title="task.name">{{ task.name }}</span>
-                <span class="flex items-center gap-1 text-muted">
+                <span class="min-w-0 flex-1 truncate text-foreground" :title="task.name">{{
+                  task.name
+                }}</span>
+                <span class="flex shrink-0 items-center gap-1 text-muted">
                   <button
                     type="button"
                     class="rounded p-1 hover:bg-surface-hover hover:text-foreground"
@@ -313,7 +372,7 @@ onMounted(load)
     >
       <div class="w-full max-w-sm rounded-xl border border-subtle bg-surface p-5">
         <h3 class="mb-4 text-sm font-semibold text-foreground">
-          {{ form.mode === 'create' ? 'Add task' : `Edit task (${activeDayLabel} only)` }}
+          {{ form.mode === 'create' ? 'Add task' : `Edit task (${activeDayLabel})` }}
         </h3>
 
         <div class="space-y-3">
@@ -358,28 +417,14 @@ onMounted(load)
             />
           </label>
 
-          <div v-if="form.mode === 'create'" class="text-sm">
+          <div class="text-sm">
             <span class="mb-1 block text-muted">Applies to</span>
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="day in DAYS"
-                :key="day.value"
-                type="button"
-                class="rounded-full px-2.5 py-1 text-xs font-medium transition-colors"
-                :class="
-                  form.days.includes(day.value)
-                    ? 'bg-accent text-white'
-                    : 'bg-surface-hover text-muted hover:text-foreground'
-                "
-                @click="toggleFormDay(day.value)"
-              >
-                {{ day.label }}
-              </button>
-            </div>
+            <TaskDaysPicker v-model="form.days" :options="DAYS" />
+            <p v-if="form.mode === 'edit'" class="mt-2 text-xs text-muted">
+              The changes above only apply to {{ activeDayLabel }} and to the days you add.
+              Unmarking a day removes the task from it.
+            </p>
           </div>
-          <p v-else class="text-xs text-muted">
-            This only changes {{ activeDayLabel }}. Other days keep the original task.
-          </p>
         </div>
 
         <p v-if="formError" class="mt-3 text-sm text-ruby-text">{{ formError }}</p>

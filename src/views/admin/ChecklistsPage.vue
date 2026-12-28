@@ -4,6 +4,7 @@ import {
   BarChart3,
   Check,
   Copy,
+  GripVertical,
   ListChecks,
   Lock,
   Pencil,
@@ -15,6 +16,7 @@ import {
 } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 
+import TaskDaysPicker, { type DayOption } from '@/components/checklists/TaskDaysPicker.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import {
@@ -27,6 +29,7 @@ import {
   listCategories,
   listWeekTasks,
   moveTaskToNextDay,
+  reorderWeekSection,
   updateTask,
   updateTaskStatus,
 } from '@/services/checklistsApi'
@@ -38,12 +41,23 @@ import {
   parseIsoDate,
   todayIsoDate,
 } from '@/lib/date'
-import { defaultActiveDay, warnPendingOn } from '@/lib/checklistWeek'
+import { defaultActiveDay, warnPendingOn, weekDayDate } from '@/lib/checklistWeek'
 import { ApiError } from '@/lib/http'
+import { vSortableTasks } from '@/lib/sortableTasks'
+import {
+  copiesOf,
+  daysOf,
+  dropTask,
+  mergeTasks,
+  sameDays,
+  sectionTasks,
+  type TaskDrop,
+} from '@/lib/taskBoard'
 import type { Category, Importance, Task, TaskStatus, Week, WeekRange } from '@/types/checklist'
 
-// Orden dentro de cada seccion: sin marcar (por orden de creacion), despues
-// completadas, despues no logradas.
+// Orden dentro de cada seccion en modo Track: sin marcar, despues completadas,
+// despues no logradas; dentro de cada grupo, el orden manual. En modo Edit se
+// ve solo el orden manual, que es el que se cambia arrastrando.
 const STATUS_ORDER: Record<TaskStatus, number> = { PENDING: 0, COMPLETE: 1, FAILED: 2 }
 
 type PageMode = 'TRACK' | 'EDIT'
@@ -130,10 +144,9 @@ function dayTabDate(index: number): string | undefined {
 }
 
 function tasksFor(categoryId: number, importance: Importance): Task[] {
-  return tasksForActiveDay.value
-    .filter((t) => t.category_id === categoryId && t.importance === importance)
-    .slice()
-    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.id - b.id)
+  const section = sectionTasks(tasks.value, activeDay.value, categoryId, importance)
+  if (mode.value === 'EDIT') return section
+  return section.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status])
 }
 
 function totalFor(categoryId: number): number {
@@ -182,6 +195,39 @@ async function setStatus(task: Task, status: TaskStatus) {
   }
 }
 
+// --- Arrastrar tareas (modo Edit): orden, importancia y categoria en el dia ---
+
+const reordering = ref(false)
+
+async function handleDrop(drop: TaskDrop) {
+  if (!week.value) return
+  const result = dropTask(tasks.value, drop)
+  if (!result) return
+
+  // Se ve al soltar; la respuesta trae los puntos ya recalculados.
+  tasks.value = result.tasks
+  reordering.value = true
+  error.value = null
+  try {
+    const section = await reorderWeekSection(week.value.id, {
+      day_of_week: activeDay.value,
+      category_id: drop.categoryId,
+      importance: drop.importance,
+      task_ids: result.order,
+    })
+    tasks.value = mergeTasks(tasks.value, section)
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : 'Could not move the task.'
+    await reloadTasks().catch(() => undefined)
+  } finally {
+    reordering.value = false
+  }
+}
+
+async function reloadTasks() {
+  if (week.value) tasks.value = await listWeekTasks(week.value.id)
+}
+
 // --- Alta/edicion de tareas de la semana en curso ---
 // Alta: tarea circunstancial agregada directo a la semana, no toca el template.
 // Edicion (modo Edit): mismo modal, precargado con los valores actuales.
@@ -193,6 +239,10 @@ interface TaskFormState {
   importance: Importance
   categoryId: number | null
   detail: string
+  /** Dias de la semana en los que existe la tarea (solo edicion). */
+  days: number[]
+  originalDays: number[]
+  dayOptions: DayOption[]
 }
 
 const taskFormOpen = ref(false)
@@ -205,7 +255,31 @@ const taskForm = ref<TaskFormState>({
   importance: 'STANDARD',
   categoryId: null,
   detail: '',
+  days: [],
+  originalDays: [],
+  dayOptions: [],
 })
+
+// Dias ofrecidos al editar: los de la semana (puede durar menos de 7) y los que
+// ya tengan la tarea. Los ya marcados no se tocan, y desde una tarea marcada
+// ninguno (mismas reglas que ChecklistTaskService.update_task en ulm-core).
+function dayOptionsFor(task: Task, days: number[]): DayOption[] {
+  const currentWeek = week.value
+  if (!currentWeek) return []
+  const copies = copiesOf(tasks.value, task.name)
+  return orderedDays.value
+    .filter(
+      ({ value }) =>
+        days.includes(value) || weekDayDate(currentWeek, value) <= currentWeek.last_day,
+    )
+    .map((day) => {
+      if (task.status !== 'PENDING') {
+        return { ...day, lockedReason: 'This task is already marked' }
+      }
+      const marked = copies.some((t) => t.day_of_week === day.value && t.status !== 'PENDING')
+      return marked ? { ...day, lockedReason: 'Already marked on this day' } : day
+    })
+}
 
 function openCreateTaskForm(categoryId: number, importance: Importance) {
   taskForm.value = {
@@ -215,12 +289,16 @@ function openCreateTaskForm(categoryId: number, importance: Importance) {
     importance,
     categoryId,
     detail: '',
+    days: [],
+    originalDays: [],
+    dayOptions: [],
   }
   taskFormError.value = null
   taskFormOpen.value = true
 }
 
 function openEditTaskForm(task: Task) {
+  const days = daysOf(tasks.value, task.name)
   taskForm.value = {
     formMode: 'edit',
     taskId: task.id,
@@ -228,6 +306,9 @@ function openEditTaskForm(task: Task) {
     importance: task.importance,
     categoryId: task.category_id,
     detail: task.detail ?? '',
+    days,
+    originalDays: days,
+    dayOptions: dayOptionsFor(task, days),
   }
   taskFormError.value = null
   taskFormOpen.value = true
@@ -241,6 +322,10 @@ async function submitTaskForm() {
   const name = taskForm.value.name.trim()
   if (!name || !taskForm.value.categoryId) {
     taskFormError.value = 'Name and category are required.'
+    return
+  }
+  if (taskForm.value.formMode === 'edit' && taskForm.value.days.length === 0) {
+    taskFormError.value = 'Select at least one day.'
     return
   }
 
@@ -259,14 +344,15 @@ async function submitTaskForm() {
       })
       tasks.value.push(created)
     } else if (taskForm.value.taskId !== null) {
-      const updated = await updateTask(taskForm.value.taskId, {
+      const daysChanged = !sameDays(taskForm.value.days, taskForm.value.originalDays)
+      await updateTask(taskForm.value.taskId, {
         name,
         importance: taskForm.value.importance,
         category_id: taskForm.value.categoryId,
         detail,
+        ...(daysChanged ? { days: taskForm.value.days } : {}),
       })
-      const index = tasks.value.findIndex((t) => t.id === updated.id)
-      if (index !== -1) tasks.value[index] = updated
+      await reloadTasks()
     }
     closeTaskForm()
   } catch (err) {
@@ -441,7 +527,7 @@ onMounted(load)
           {{
             mode === 'TRACK'
               ? 'Tap the check or the cross to mark a task, no extra steps.'
-              : 'Edit mode: pencil to edit, arrow to move to the next day, trash to delete right away.'
+              : 'Edit mode: drag to reorder or move, pencil to edit, arrow to move to the next day, trash to delete right away.'
           }}
         </p>
       </div>
@@ -601,20 +687,43 @@ onMounted(load)
                   />
                 </p>
 
-                <p v-if="!tasksFor(category.id, importance).length" class="text-xs text-muted">
+                <p
+                  v-if="mode === 'TRACK' && !tasksFor(category.id, importance).length"
+                  class="text-xs text-muted"
+                >
                   No tasks.
                 </p>
 
-                <ul v-else class="space-y-1">
+                <!-- En modo Edit la lista existe aunque este vacia: es donde se suelta. -->
+                <ul
+                  v-else
+                  v-sortable-tasks="{
+                    categoryId: category.id,
+                    importance,
+                    disabled: mode !== 'EDIT' || reordering,
+                    onDrop: handleDrop,
+                  }"
+                  class="space-y-1"
+                  :class="{ 'min-h-7': mode === 'EDIT' }"
+                >
                   <li
                     v-for="task in tasksFor(category.id, importance)"
                     :key="task.id"
+                    :data-task-id="task.id"
                     class="flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors"
                     :class="{
                       'bg-success/15': task.status === 'COMPLETE',
                       'bg-ruby/15': task.status === 'FAILED',
                     }"
                   >
+                    <span
+                      v-if="mode === 'EDIT'"
+                      data-drag-handle
+                      class="shrink-0 cursor-grab touch-none text-muted hover:text-foreground active:cursor-grabbing"
+                      title="Drag to reorder or move"
+                    >
+                      <GripVertical class="h-3.5 w-3.5" />
+                    </span>
                     <span
                       v-if="task.detail"
                       class="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-text"
@@ -731,7 +840,7 @@ onMounted(load)
           <template v-if="taskForm.formMode === 'create'">
             Only for {{ activeDayLabel }} this week — the template is not changed.
           </template>
-          <template v-else> This only changes this task — the template is not affected. </template>
+          <template v-else> Only for this week — the template is not affected. </template>
         </p>
 
         <div class="space-y-3">
@@ -775,6 +884,15 @@ onMounted(load)
               class="w-full rounded-lg border border-subtle bg-background px-3 py-2 text-sm"
             />
           </label>
+
+          <div v-if="taskForm.formMode === 'edit'" class="text-sm">
+            <span class="mb-1 block text-muted">Days this week</span>
+            <TaskDaysPicker v-model="taskForm.days" :options="taskForm.dayOptions" />
+            <p class="mt-2 text-xs text-muted">
+              The changes above only apply to {{ activeDayLabel }} and to the days you add. Days
+              already marked can't change.
+            </p>
+          </div>
         </div>
 
         <p v-if="taskFormError" class="mt-3 text-sm text-ruby-text">{{ taskFormError }}</p>
